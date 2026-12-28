@@ -54,7 +54,11 @@ async function open() {
   ]);
   lib = new Library(meta, new Int8Array(emb), new Uint16Array(th), Float32Array.from(new Int8Array(con), (v) => v / 400), Float32Array.from(pm));
   engine = new Engine(run, lib);
-  send({ type: 'library', base, items: meta.items.map(({ f, ja, en }) => ({ f, ja, en })) });
+  // シャッターの絵も、素材の中から「カメラ」にいちばん近いものを選ぶ
+  const names = await (await get('/engine/concepts.json')).json(), cam = names.indexOf('camera');
+  const score = (x) => (/^(カメラ|一眼レフカメラ|デジタルカメラ)のイラスト|^camera$/.test(x.ja ?? '') || x.en === 'camera' ? 2 : 0) + (x.c.find(([j]) => j === cam)?.[1] ?? 0);
+  const icon = meta.items.reduce((a, x) => (score(x) > score(a) ? x : a)).f;
+  send({ type: 'library', icon, base, items: meta.items.map(({ f, ja, en }) => ({ f, ja, en })) });
 }
 const load = () => (ready ??= (async () => { await open(); for (const k of ['enc', 'dec', 'clip']) for (const f of MODELS[k]) await part(f); send({ type: 'ready' }); })().catch((e) => { ready = null; got = 0; throw e; }));
 

@@ -1,34 +1,31 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { TEXT, nameOf } from './text';
+import { TEXT } from './text';
 
 const LONG = 1024, OUT = 1536;
+const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+const FLIP = 'M5 10a7.4 7.4 0 0 1 13.4-2M19 14a7.4 7.4 0 0 1-13.4 2M19.2 3.8v4.6h-4.6M4.8 20.2v-4.6h4.6';
+const BACK = 'M14.5 4.5l-7.5 7.5 7.5 7.5', SAVE = 'M12 15V3.5M8 7l4-4 4 4M8 9.5H5.5v11h13v-11H16', SHUT = 'M7 7l10 10M17 7L7 17';
 
 export default function Whatever() {
   const [lang, setLang] = useState('en');
-  const [mode, setMode] = useState('idle'); // idle live work done
+  const [mode, setMode] = useState('live'); // live work done
   const [error, setError] = useState(null);
   const [load, setLoad] = useState(null);
-  const [step, setStep] = useState(null);
-  const [names, setNames] = useState([]);
-  const [picked, setPicked] = useState(null);
+  const [step, setStep] = useState(0);
   const [facing, setFacing] = useState('environment');
-  const [base, setBase] = useState('/sample');
-  const video = useRef(null), canvas = useRef(null), frame = useRef(null), file = useRef(null), stream = useRef(null), worker = useRef(null);
-  const job = useRef(0), items = useRef([]), baseRef = useRef('/sample'), pieces = useRef([]), chain = useRef(Promise.resolve()), images = useRef(new Map()), scale = useRef(1);
+  const [on, setOn] = useState(false);
+  const [about, setAbout] = useState(false);
+  const [lib, setLib] = useState(null); // { base, icon }
+  const [now, setNow] = useState(null); // いま置いた1枚
+  const video = useRef(null), shot = useRef(null), canvas = useRef(null), stream = useRef(null), worker = useRef(null), shut = useRef(null), info = useRef(null);
+  const job = useRef(0), items = useRef([]), base = useRef('/sample'), chain = useRef(Promise.resolve()), images = useRef(new Map()), ask = useRef(0);
   const t = TEXT[lang];
 
-  useEffect(() => {
-    let l = null; try { l = localStorage.getItem('lang'); } catch {}
-    if (l === 'ja' || l === 'en') setLang(l);
-  }, []);
-  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
-
-  const closeCamera = useCallback(() => { stream.current?.getTracks().forEach((k) => k.stop()); stream.current = null; }, []);
-  useEffect(() => () => { closeCamera(); worker.current?.terminate(); }, [closeCamera]);
+  const closeCamera = useCallback(() => { ask.current++; stream.current?.getTracks().forEach((k) => k.stop()); stream.current = null; setOn(false); }, []);
 
   const image = (f) => {
-    if (!images.current.has(f)) images.current.set(f, new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = `${baseRef.current}/img/${f}.webp`; }));
+    if (!images.current.has(f)) images.current.set(f, new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = `${base.current}/img/${f}.webp`; }));
     return images.current.get(f);
   };
 
@@ -37,109 +34,131 @@ export default function Whatever() {
     const w = new Worker('/engine/worker.js', { type: 'module' });
     w.onmessage = ({ data: m }) => {
       if (m.job !== undefined && m.job !== job.current) return;
-      if (m.type === 'library') { items.current = m.items; baseRef.current = m.base; setBase(m.base); }
-      else if (m.type === 'load') setLoad(Math.round(m.p * 100));
+      if (m.type === 'library') { items.current = m.items; base.current = m.base; setLib({ base: m.base, icon: m.icon }); }
+      else if (m.type === 'load') setLoad(m.p);
       else if (m.type === 'ready') setLoad(null);
-      else if (m.type === 'scan') setStep(null);
-      else if (m.type === 'progress') setStep([m.done, m.total]);
+      else if (m.type === 'scan') setStep((m.done / m.total) * 0.5);
+      else if (m.type === 'progress') setStep(0.5 + (m.done / m.total) * 0.5);
       else if (m.type === 'piece') add(m.piece, m.job);
-      else if (m.type === 'done') chain.current = chain.current.then(() => { if (m.job === job.current) setMode('done'); });
-      else if (m.type === 'error') { setLoad(null); setError('fail'); if (m.job !== undefined) setMode('idle'); }
+      else if (m.type === 'done') chain.current = chain.current.then(() => { if (m.job === job.current) finish(); });
+      else if (m.type === 'error') broke();
     };
-    w.onerror = () => { worker.current = null; setLoad(null); setError('fail'); setMode('idle'); };
+    w.onerror = broke;
     return (worker.current = w);
   };
+  const broke = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); setError('fail'); };
 
-  // 届いた順に1枚ずつ紙に置く
+  // 届いた順に1枚ずつ、写真の上へ貼っていく
   const add = (p, id) => {
-    const im = image(items.current[p.i].f);
+    const f = items.current[p.i].f, im = image(f);
     chain.current = chain.current.then(async () => {
       const i = await im, c = canvas.current;
       if (id !== job.current || !i || !c) return;
-      const g = c.getContext('2d'), k = scale.current;
+      const g = c.getContext('2d'), k = OUT / LONG;
       g.save(); g.translate(p.x * k, p.y * k); g.rotate(p.rot); if (p.flip) g.scale(-1, 1);
       g.drawImage(i, (-p.w / 2) * k, (-p.h / 2) * k, p.w * k, p.h * k); g.restore();
-      pieces.current.push(p);
-      if (p.named) { setNames((n) => (n.includes(p.i) ? n : [...n, p.i])); await new Promise((r) => setTimeout(r, 40)); }
+      setNow(f);
+      await new Promise((r) => setTimeout(r, p.named ? 40 : 12));
     });
   };
+  // 完成した絵に写真は残さない。隙間は白い紙にする
+  const finish = () => {
+    const c = canvas.current, g = c.getContext('2d');
+    g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over';
+    setNow(null); setMode('done');
+  };
 
-  const openCamera = async (face = facing) => {
-    setError(null); closeCamera(); engine().postMessage({ type: 'load' });
+  const openCamera = async (face) => {
+    closeCamera(); setError(null); setMode('live'); setNow(null);
+    const id = ask.current;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: face, width: { ideal: 1280 }, height: { ideal: 960 } } });
-      stream.current = s; setFacing(face); setPicked(null); setNames([]); setMode('live');
-      video.current.srcObject = s; await video.current.play().catch(() => {});
-    } catch { setError('denied'); setMode('idle'); }
+      if (id !== ask.current) { s.getTracks().forEach((k) => k.stop()); return; }
+      stream.current = s; setFacing(face);
+      const v = video.current; v.srcObject = s; await v.play().catch(() => {}); setOn(true);
+      engine().postMessage({ type: 'load' });
+    } catch { if (id === ask.current) setError('denied'); }
   };
 
-  const start = (src, sw, sh, mirror) => {
-    const r = frame.current.getBoundingClientRect(), a = r.width / r.height;
-    const w = Math.round(a >= 1 ? LONG : LONG * a), h = Math.round(a >= 1 ? LONG / a : LONG);
-    const c = document.createElement('canvas'); c.width = w; c.height = h;
+  useEffect(() => {
+    let l = null; try { l = localStorage.getItem('lang'); } catch {}
+    setLang(l === 'ja' || l === 'en' ? l : 'en');
+    openCamera('environment');
+    // 別のアプリから戻ったとき、止まったカメラを開き直す
+    const back = () => { const k = stream.current?.getVideoTracks()[0]; if (!document.hidden && k && k.readyState === 'ended') openCamera(k.getSettings().facingMode || 'environment'); };
+    document.addEventListener('visibilitychange', back);
+    return () => { document.removeEventListener('visibilitychange', back); closeCamera(); worker.current?.terminate(); worker.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { document.documentElement.lang = lang; document.title = TEXT[lang].title; }, [lang]);
+  useEffect(() => { if (about) shut.current?.focus(); }, [about]);
+  const closeAbout = () => { setAbout(false); info.current?.focus(); };
+  const pick = (l) => { setLang(l); try { localStorage.setItem('lang', l); } catch {} };
+
+  const shoot = () => {
+    const v = video.current, sw = v.videoWidth, sh = v.videoHeight;
+    if (!on || !sw) return;
+    const a = innerWidth / innerHeight, w = Math.round(a >= 1 ? LONG : LONG * a), h = Math.round(a >= 1 ? LONG / a : LONG);
+    const c = shot.current; c.width = w; c.height = h;
     const g = c.getContext('2d', { willReadFrequently: true }), k = Math.max(w / sw, h / sh);
-    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
-    if (mirror) { g.translate(w, 0); g.scale(-1, 1); }
-    g.drawImage(src, (w - sw * k) / 2, (h - sh * k) / 2, sw * k, sh * k);
-    const px = g.getImageData(0, 0, w, h);
-    const o = canvas.current; scale.current = OUT / LONG; o.width = Math.round(w * scale.current); o.height = Math.round(h * scale.current);
-    const og = o.getContext('2d'); og.fillStyle = '#fff'; og.fillRect(0, 0, o.width, o.height);
-    job.current++; pieces.current = []; chain.current = Promise.resolve();
-    setNames([]); setPicked(null); setStep(null); setError(null); setMode('work'); closeCamera();
+    if (facing === 'user') { g.translate(w, 0); g.scale(-1, 1); }
+    g.drawImage(v, (w - sw * k) / 2, (h - sh * k) / 2, sw * k, sh * k);
+    const px = g.getImageData(0, 0, w, h), o = canvas.current;
+    o.width = Math.round((w * OUT) / LONG); o.height = Math.round((h * OUT) / LONG);
+    job.current++; chain.current = Promise.resolve();
+    setStep(0); setMode('work'); closeCamera();
     engine().postMessage({ type: 'run', job: job.current, buf: px.data.buffer, w, h }, [px.data.buffer]);
   };
-  const shoot = () => { const v = video.current; if (v.videoWidth) start(v, v.videoWidth, v.videoHeight, facing === 'user'); };
-  const choose = async (e) => {
-    const f = e.target.files?.[0]; e.target.value = '';
-    if (!f) return;
-    try { const b = await createImageBitmap(f, { imageOrientation: 'from-image' }); start(b, b.width, b.height, false); b.close(); } catch { setError('fail'); }
-  };
-  const cancel = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); setMode('idle'); setNames([]); };
+  const cancel = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); openCamera(facing); };
   const save = () => canvas.current.toBlob(async (b) => {
     const f = new File([b], 'illustration-of-whatever.png', { type: 'image/png' });
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch {} return; }
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }, 'image/png');
 
-  // 触れた場所のいちばん上にある1枚を探す
-  const touch = (e) => {
-    if (mode !== 'done') return;
-    const r = canvas.current.getBoundingClientRect(), k = canvas.current.width / r.width / scale.current;
-    const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
-    for (let n = pieces.current.length - 1; n >= 0; n--) {
-      const p = pieces.current[n], dx = x - p.x, dy = y - p.y, c = Math.cos(p.rot), s = Math.sin(p.rot);
-      if (Math.abs(dx * c + dy * s) < p.w / 2 && Math.abs(-dx * s + dy * c) < p.h / 2) { setPicked(p.named ? p.i : null); return; }
-    }
-    setPicked(null);
-  };
-
-  const last = mode === 'work' ? names[names.length - 1] : picked;
-  const title = last == null ? t.title : nameOf(items.current[last], lang);
-  const status = mode !== 'work' ? null : load != null ? t.load(load) : step ? t.match(step[0], step[1]) : t.look;
-  const swap = () => { const l = lang === 'en' ? 'ja' : 'en'; setLang(l); try { localStorage.setItem('lang', l); } catch {} };
+  const p = load != null ? load : mode === 'work' ? step : null;
+  const face = mode === 'work' ? now ?? lib?.icon : lib?.icon;
+  const material = lib?.base === '/irasutoya' ? (lang === 'ja' ? 'いらすとや' : 'Irasutoya') : 'OpenMoji';
 
   return (
     <main>
-      <h1>{title}</h1>
-      <div className="frame" ref={frame}>
-        <video ref={video} playsInline muted className={facing === 'user' ? 'mirror' : ''} hidden={mode !== 'live'} />
-        <canvas ref={canvas} hidden={mode !== 'work' && mode !== 'done'} onClick={touch} />
-        {mode === 'idle' && <p>{error ? t[error] : t.intro}</p>}
-      </div>
-      <div className="caption" aria-live="polite">
-        {mode === 'idle' && <p>{t.privacy}</p>}
-        {mode === 'live' && <p>{load != null ? t.load(load) : t.live}</p>}
-        {mode === 'work' && <p>{status}</p>}
-        {mode === 'done' && <ul>{names.map((i) => <li key={i}><button aria-pressed={picked === i} onClick={() => setPicked(i)}>{nameOf(items.current[i], lang)}</button></li>)}</ul>}
-      </div>
-      <div className="controls">
-        {mode === 'idle' && <><button className="main" onClick={() => openCamera()}>{t.open}</button><button onClick={() => file.current.click()}>{t.pick}</button></>}
-        {mode === 'live' && <><button className="main" onClick={shoot}>{t.shoot}</button><button onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}>{t.flip}</button></>}
-        {mode === 'work' && <button onClick={cancel}>{t.stop}</button>}
-        {mode === 'done' && <><button className="main" onClick={() => openCamera()}>{t.again}</button><button onClick={save}>{t.save}</button></>}
-      </div>
-      <input ref={file} type="file" accept="image/*" hidden onChange={choose} />
-      <footer><span>makobouzu (Makoto Amano)<br />{base === '/sample' ? 'Illustrations: OpenMoji, CC BY-SA 4.0' : 'Illustrations: いらすとや'}</span><button onClick={swap}>{t.lang}</button></footer>
+      <video ref={video} playsInline muted className={facing === 'user' ? 'mirror' : ''} hidden={mode !== 'live'} />
+      <canvas ref={shot} hidden={mode !== 'work'} />
+      <canvas ref={canvas} hidden={mode === 'live'} />
+
+      <header inert={about}>
+        <h1>{t.title}</h1>
+        <button ref={info} className="round" aria-label={t.about} onClick={() => setAbout(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10.5v7" /><path d="M12 6.5v.01" strokeWidth="3" /></svg></button>
+      </header>
+
+      {error && <div className="message" role="alert"><p>{t[error]}</p><button onClick={() => openCamera(facing)}>{t.retry}</button></div>}
+
+      <nav inert={about}>
+        {mode === 'live' ? <i /> : <button className="round" aria-label={mode === 'work' ? t.stop : t.back} onClick={mode === 'work' ? cancel : () => openCamera(facing)}><Icon d={mode === 'work' ? SHUT : BACK} /></button>}
+        <button id="shutter" aria-label={mode === 'done' ? t.save : t.shoot} disabled={mode === 'work' || !!error || (mode === 'live' && !on)} onClick={mode === 'done' ? save : shoot}>
+          <svg className="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="37" />{p != null && <circle className="run" cx="40" cy="40" r="37" pathLength="1" strokeDasharray={`${p} 1`} />}</svg>
+          {mode === 'done' ? <Icon d={SAVE} /> : face && <img src={`${lib.base}/img/${face}.webp`} alt="" />}
+        </button>
+        {mode === 'live' ? <button className="round" aria-label={t.flip} onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}><Icon d={FLIP} /></button> : <i />}
+      </nav>
+      <p className="hidden" role="status">{p != null ? `${Math.round(p * 10) * 10}%` : ''}</p>
+
+      {about && <section id="about" role="dialog" aria-modal="true" aria-label={t.title} onKeyDown={(e) => e.key === 'Escape' && closeAbout()}>
+        <div id="shade" onClick={closeAbout} />
+        <div id="sheet">
+          <h2>{t.title}</h2>
+          <button ref={shut} id="shut" className="round" aria-label={t.shut} onClick={closeAbout}><Icon d={SHUT} /></button>
+          <div id="lang" role="group">{[['en', 'English'], ['ja', '日本語']].map(([l, n]) => <button key={l} lang={l} aria-pressed={lang === l} onClick={() => pick(l)}>{n}</button>)}</div>
+          <p>{t.concept(material)}</p>
+          <p>{t.privacy}</p>
+          <h3>{t.credit}</h3>
+          <ul>
+            <li><a href="https://www.mako-bouzu.com" target="_blank" rel="noopener">makobouzu (Makoto Amano)</a></li>
+            <li>{t.by}: {material === 'OpenMoji' ? <><a href="https://openmoji.org" target="_blank" rel="noopener">OpenMoji</a> (CC BY-SA 4.0)</> : <a href="https://www.irasutoya.com" target="_blank" rel="noopener">{material}</a>}</li>
+            <li><a href="https://github.com/makobouzu/Illustration-of-Whatever" target="_blank" rel="noopener">{t.code}</a></li>
+          </ul>
+        </div>
+      </section>}
     </main>
   );
 }

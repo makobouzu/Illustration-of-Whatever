@@ -1,22 +1,44 @@
 *{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
-html,body{height:100%;overflow:hidden;background:#fff;color:#333;-webkit-text-size-adjust:100%}
-body{font:16px/24px "Hiragino Sans","Noto Sans JP","Yu Gothic",Arial,sans-serif}
-button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation}
-button:focus-visible{outline:2px solid #333;outline-offset:2px}
-main{--h:calc(100dvh - 288px - env(safe-area-inset-top) - env(safe-area-inset-bottom));--w:min(100vw - 32px,var(--h)*3/4);height:100dvh;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom);display:flex;flex-direction:column;align-items:center;justify-content:center}
-h1{font-size:20px;line-height:24px;font-weight:700;height:64px;width:100%;max-width:720px;display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden}
-.frame{width:var(--w);aspect-ratio:3/4;border:1px solid #ccc;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:none}
-.frame video,.frame canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.frame .mirror{transform:scaleX(-1)}
-.frame p{padding:24px;text-align:center}
-.caption{height:88px;width:100%;max-width:720px;padding:8px 0;text-align:center;font-size:14px;overflow-y:auto}
-.caption li{display:inline}
-.caption li button{display:inline;padding:4px 8px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:#bbb}
-.caption li button[aria-pressed=true]{font-weight:700;text-decoration-color:#333}
-.controls{height:72px;display:flex;gap:8px;align-items:center;flex:none}
-.controls button{height:48px;min-width:128px;padding:0 16px;border:1px solid #999;border-radius:4px}
-.controls .main{background:#333;border-color:#333;color:#fff}
-footer{height:56px;width:100%;max-width:720px;display:flex;justify-content:space-between;align-items:center;font-size:11px;line-height:16px;color:#666;flex:none}
-footer button{height:48px;padding:0 8px;font-size:14px;color:#333}
-@media (min-aspect-ratio:1/1){main{--w:min(100vw - 32px,var(--h)*4/3)}.frame{aspect-ratio:4/3}}
+:root{--ink:#4a3a32;--t:env(safe-area-inset-top);--b:env(safe-area-inset-bottom);--l:env(safe-area-inset-left);--r:env(safe-area-inset-right)}
+html,body{height:100%;overflow:hidden;background:#fff;color:var(--ink);overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+body{position:fixed;inset:0;font:16px/24px "Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic",Arial,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+button:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+main{position:absolute;inset:0;overflow:hidden}
+main>video,main>canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mirror{transform:scaleX(-1)}
+.hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+header{position:absolute;top:calc(var(--t) + 8px);left:calc(var(--l) + 16px);right:calc(var(--r) + 16px);height:48px;display:flex;align-items:center;justify-content:center}
+header .round{position:absolute;right:0}
+h1{font-size:20px;line-height:24px;font-weight:700;-webkit-text-stroke:6px #fff;paint-order:stroke fill}
+.round{width:48px;height:48px;border-radius:50%;background:#fff;flex:none;transition:transform .1s}
+.round:active{transform:scale(.92)}
+nav{position:absolute;left:0;right:0;bottom:max(24px,calc(var(--b) + 8px));margin:auto;width:min(100% - 48px,320px);display:flex;justify-content:space-between;align-items:center}
+nav i{width:48px}
+#shutter{position:relative;width:80px;height:80px;border-radius:50%;background:#fff;display:grid;place-items:center;transition:transform .1s}
+#shutter:active{transform:scale(.94)}
+#shutter:disabled{cursor:default;transform:none}
+#shutter img{width:48px;height:48px;object-fit:contain}
+#shutter>svg:not(.ring){width:32px;height:32px}
+.ring{position:absolute;inset:0;width:80px;height:80px;transform:rotate(-90deg)}
+.ring circle{stroke:#e6dfda;stroke-width:4}
+.ring .run{stroke:var(--ink);transition:stroke-dasharray .2s}
+.message{position:absolute;left:24px;right:24px;top:50%;transform:translateY(-50%);max-width:320px;margin:auto;background:#fff;border-radius:16px;padding:24px;text-align:center}
+.message button{margin-top:16px;height:48px;padding:0 24px;border:2px solid var(--ink);border-radius:24px;font-weight:700}
+#about{position:absolute;inset:0;display:grid;align-items:end}
+#shade{position:absolute;inset:0;background:rgba(0,0,0,.4)}
+#sheet{position:relative;width:100%;max-width:480px;max-height:calc(100dvh - var(--t) - 16px);overflow:auto;margin:0 auto;background:#fff;border-radius:24px 24px 0 0;padding:24px 24px max(24px,var(--b));display:grid;gap:16px;font-size:14px;animation:rise .24s ease-out}
+@keyframes rise{from{transform:translateY(100%)}}
+#sheet h2{font-size:20px;line-height:24px;padding-right:56px}
+#sheet h3{font-size:14px}
+#sheet ul{list-style:none;margin-top:-8px}
+#sheet li{min-height:32px;display:flex;align-items:center;gap:4px}
+#sheet a{color:inherit;text-underline-offset:4px;padding:4px 0}
+#shut{position:absolute;top:12px;right:12px}
+#lang{display:flex;gap:8px}
+#lang button{flex:1;height:48px;border-radius:24px;border:2px solid #e6dfda}
+#lang button[aria-pressed=true]{border-color:var(--ink);font-weight:700}
+@media (min-width:640px){#about{align-items:center}#sheet{border-radius:24px}}
+@media (prefers-reduced-motion:reduce){#sheet{animation:none}.round,#shutter{transition:none}}

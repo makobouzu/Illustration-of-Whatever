@@ -1,21 +1,14 @@
 export const TEXT = {
   en: {
-    title: 'Illustration of Whatever', open: 'Open camera', pick: 'Choose a photo', shoot: 'Take photo', flip: 'Switch camera', again: 'Again', save: 'Save', stop: 'Stop',
-    intro: 'Point the camera at whatever.', live: 'This will be an illustration of whatever.',
-    load: (p) => `Getting ready ${p}%`, look: 'Looking at whatever', match: (a, b) => `${a} / ${b}`,
-    denied: 'The camera is not available. Allow access in your browser settings, or choose a photo.',
-    fail: 'It stopped partway. Check your connection and try again.', privacy: 'Your picture stays on this device.', lang: '日本語',
+    title: 'Illustration of Whatever', shoot: 'Take photo', flip: 'Switch camera', back: 'Back to camera', save: 'Save', stop: 'Stop', about: 'About and language', shut: 'Close', retry: 'Try again',
+    denied: 'Allow the camera to use this.', fail: 'It stopped partway. Check your connection.',
+    concept: (m) => `This web work redraws whatever the camera sees using only illustrations from ${m}. The image is divided into regions, and each one is replaced by the single nearest illustration. The machine does not understand what is in front of it; it merely picks something similar from pictures that already exist. People and things alike are pointed at as “whatever”, and viewers meet the slight mismatch that arises there through their own likeness.`,
+    privacy: 'Pictures are processed on this device and are not sent anywhere.', credit: 'Credits', by: 'Illustrations', code: 'Source code',
   },
   ja: {
-    title: 'それのイラスト', open: 'カメラをひらく', pick: '写真を選ぶ', shoot: '撮る', flip: 'カメラを切り替える', again: 'もう一度', save: '保存', stop: 'やめる',
-    intro: 'それにカメラを向けてください。', live: 'それがイラストになります。',
-    load: (p) => `準備しています ${p}%`, look: 'それを見ています', match: (a, b) => `${a} / ${b}`,
-    denied: 'カメラを使えません。ブラウザの設定で許可するか、写真を選んでください。',
-    fail: '途中で止まりました。通信を確認して、もう一度お試しください。', privacy: '写真は端末の外に送られません。', lang: 'English',
+    title: 'それのイラスト', shoot: '撮る', flip: 'カメラを切り替え', back: 'カメラに戻る', save: '保存', stop: 'やめる', about: '概要と言語', shut: '閉じる', retry: 'もう一度試す',
+    denied: 'カメラの使用を許可してください。', fail: '途中で止まりました。通信を確認してください。',
+    concept: (m) => `本作は、カメラに映った光景を、${m}の素材のみで描き直すWeb作品である。画像はいくつもの領域に分割され、それぞれが最も近い一枚のイラストに置き換えられていく。機械は目の前のものを理解しているのではなく、既にある絵の中から似たものを選んでいるにすぎない。人も物も等しく「それ」と指し示されるとき、そこに生じるわずかなズレを、鑑賞者は自身の姿を通して体験する。`,
+    privacy: '写真は端末の中だけで処理し、外部には送りません。', credit: 'クレジット', by: 'イラスト', code: 'ソースコード',
   },
 };
-export function nameOf(it, lang) {
-  if (!it) return TEXT[lang].title;
-  if (lang === 'ja') return it.ja ?? it.en ?? TEXT.ja.title;
-  return it.en ? `Illustration of ${it.en}` : it.ja ?? TEXT.en.title;
-}
