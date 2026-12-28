@@ -5,14 +5,28 @@ import { TEXT } from './text';
 const LONG = 1024, OUT = 1536;
 const REMOTE = process.env.NEXT_PUBLIC_MATERIALS_URL || ''; // 素材集を別のサーバーに置くときの住所
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+const Ring = ({ p }) => <svg className="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="37" />{p != null && <circle className="run" cx="40" cy="40" r="37" pathLength="1" strokeDasharray={`${p} 1`} />}</svg>;
 const FLIP = 'M5 10a7.4 7.4 0 0 1 13.4-2M19 14a7.4 7.4 0 0 1-13.4 2M19.2 3.8v4.6h-4.6M4.8 20.2v-4.6h4.6';
-const SAVE = 'M12 15V3.5M8 7l4-4 4 4M8 9.5H5.5v11h13v-11H16', SHUT = 'M7 7l10 10M17 7L7 17';
+const SAVE = 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14', SHUT = 'M7 7l10 10M17 7L7 17';
 
-// 面の形の型紙。1マス広げて、隣の面との隙間をなくす
+// 面の形の型紙。粗い格子のままだと縁が階段になるので、ぼかしてから境目を引き直す。
+// 境目を少し外に取り、隣の面との隙間もなくす
 function stencil({ bits, w, h }) {
-  const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d'), d = g.createImageData(w, h);
-  const at = (x, y) => x >= 0 && y >= 0 && x < w && y < h && (bits[(y * 256 + x) >>> 5] >>> ((y * 256 + x) & 31)) & 1;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (at(x, y) || at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1)) d.data[(y * w + x) * 4 + 3] = 255;
+  let a = new Float32Array(w * h), b = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a[y * w + x] = (bits[(y * 256 + x) >>> 5] >>> ((y * 256 + x) & 31)) & 1;
+  for (let n = 0; n < 3; n++) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) b[y * w + x] = (a[y * w + Math.max(0, x - 1)] + a[y * w + x] * 2 + a[y * w + Math.min(w - 1, x + 1)]) / 4;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a[y * w + x] = (b[Math.max(0, y - 1) * w + x] + b[y * w + x] * 2 + b[Math.min(h - 1, y + 1) * w + x]) / 4;
+  }
+  const S = 4, c = Object.assign(document.createElement('canvas'), { width: w * S, height: h * S }), g = c.getContext('2d'), d = g.createImageData(w * S, h * S);
+  for (let y = 0; y < h * S; y++) {
+    const v = Math.max(0, Math.min(h - 1, (y + 0.5) / S - 0.5)), y0 = v | 0, y1 = Math.min(h - 1, y0 + 1), fy = v - y0;
+    for (let x = 0; x < w * S; x++) {
+      const u = Math.max(0, Math.min(w - 1, (x + 0.5) / S - 0.5)), x0 = u | 0, x1 = Math.min(w - 1, x0 + 1), fx = u - x0;
+      const q = (a[y0 * w + x0] * (1 - fx) + a[y0 * w + x1] * fx) * (1 - fy) + (a[y1 * w + x0] * (1 - fx) + a[y1 * w + x1] * fx) * fy;
+      d.data[(y * w * S + x) * 4 + 3] = (q - 0.3) * 2550 + 128;
+    }
+  }
   g.putImageData(d, 0, 0); return c;
 }
 
@@ -27,6 +41,8 @@ export default function Whatever() {
   const [many, setMany] = useState(false); // カメラが2つ以上ある端末だけ、切り替えを出す
   const [about, setAbout] = useState(false);
   const [lib, setLib] = useState(null); // { base }
+  const [thumbs, setThumbs] = useState(null); // [元の写真, できた絵] の小さな画像
+  const [photo, setPhoto] = useState(false); // 完成後に元の写真を見せているか
   const [now, setNow] = useState(null); // いま置いた1枚
   const video = useRef(null), shot = useRef(null), canvas = useRef(null), stream = useRef(null), worker = useRef(null), shut = useRef(null), info = useRef(null);
   const job = useRef(0), place = useRef(null), chain = useRef(Promise.resolve()), images = useRef(new Map()), ask = useRef(0);
@@ -85,7 +101,12 @@ export default function Whatever() {
   const finish = () => {
     const c = canvas.current, g = c.getContext('2d');
     g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over';
-    setNow(null); setMode('done');
+    setThumbs((v) => [v[0], small(c)]); setPhoto(false); setNow(null); setMode('done');
+  };
+
+  const small = (c) => {
+    const k = 480 / Math.max(c.width, c.height), o = Object.assign(document.createElement('canvas'), { width: Math.round(c.width * k), height: Math.round(c.height * k) });
+    o.getContext('2d').drawImage(c, 0, 0, o.width, o.height); return o.toDataURL('image/jpeg', 0.85);
   };
 
   const openCamera = async (face) => {
@@ -127,7 +148,7 @@ export default function Whatever() {
     const px = g.getImageData(0, 0, w, h), o = canvas.current;
     o.width = Math.round((w * OUT) / LONG); o.height = Math.round((h * OUT) / LONG);
     job.current++; chain.current = Promise.resolve();
-    setStep(0); setMode('work'); closeCamera();
+    setThumbs([small(c), null]); setStep(0); setPhoto(false); setMode('work'); closeCamera();
     engine().postMessage({ type: 'run', remote: REMOTE, job: job.current, buf: px.data.buffer, w, h }, [px.data.buffer]);
   };
   const cancel = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); openCamera(facing); };
@@ -143,24 +164,28 @@ export default function Whatever() {
   return (
     <main>
       <video ref={video} playsInline muted className={facing === 'user' ? 'mirror' : ''} hidden={mode !== 'live'} />
-      <canvas ref={shot} hidden={mode !== 'work'} />
-      <canvas ref={canvas} hidden={mode === 'live'} />
+      <canvas ref={shot} hidden={mode !== 'work' && !(mode === 'done' && photo)} />
+      <canvas ref={canvas} hidden={mode === 'live' || (mode === 'done' && photo)} />
 
       <header inert={about}>
-        {mode === 'live' ? <i /> : <button className="round" aria-label={mode === 'work' ? t.stop : t.back} onClick={mode === 'work' ? cancel : () => openCamera(facing)}><Icon d={SHUT} /></button>}
-        <h1>{t.title}</h1>
+        <div>
+          {mode !== 'live' && <button className="round" aria-label={mode === 'work' ? t.stop : t.back} onClick={mode === 'work' ? cancel : () => openCamera(facing)}><Icon d={SHUT} /></button>}
+          {mode === 'done' && <button className="round" aria-label={t.save} onClick={save}><Icon d={SAVE} /></button>}
+        </div>
+        <h1 className={mode === 'live' ? '' : 'tight'}>{t.title}</h1>
         <button ref={info} className="round" aria-label={t.about} onClick={() => setAbout(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10.5v7" /><path d="M12 6.5v.01" strokeWidth="3" /></svg></button>
       </header>
 
       {error && <div className="message" role="alert"><p>{t[error]}</p><button onClick={() => openCamera(facing)}>{t.retry}</button></div>}
 
       <nav inert={about}>
-        <button id="shutter" aria-label={mode === 'done' ? t.save : t.shoot} disabled={mode === 'work' || !!error || (mode === 'live' && !on)} onClick={mode === 'done' ? save : shoot}>
-          <svg className="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="37" />{p != null && <circle className="run" cx="40" cy="40" r="37" pathLength="1" strokeDasharray={`${p} 1`} />}</svg>
-          {mode === 'done' ? <Icon d={SAVE} /> : mode === 'live' ? <b /> : now && <img src={now} alt="" />}
-        </button>
-        {mode === 'live' && many ? <button className="round flip" aria-label={t.flip} onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}><Icon d={FLIP} /></button> : null}
+        {mode === 'live' ? <>
+          <button id="shutter" aria-label={t.shoot} disabled={!!error || !on} onClick={shoot}><Ring p={p} /><b /></button>
+          {many && <button className="round flip" aria-label={t.flip} onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}><Icon d={FLIP} /></button>}
+        </> : mode === 'work' && <div className="round big"><Ring p={p ?? 0} />{now && <img src={now} alt="" />}</div>}
       </nav>
+      {mode === 'work' && thumbs && <img className="pip" src={thumbs[0]} alt="" />}
+      {mode === 'done' && <button className="pip" inert={about} aria-label={photo ? t.showArt : t.showPhoto} onClick={() => setPhoto(!photo)}><img src={thumbs[photo ? 1 : 0]} alt="" /></button>}
       <p className="hidden" role="status">{p != null ? `${Math.round(p * 10) * 10}%` : ''}</p>
 
       {about && <section id="about" role="dialog" aria-modal="true" aria-label={t.title} onKeyDown={(e) => e.key === 'Escape' && closeAbout()}>

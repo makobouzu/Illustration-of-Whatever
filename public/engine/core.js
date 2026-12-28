@@ -176,7 +176,8 @@ export class Engine {
 
     // 3. 大きいものから順に、1つの物を1枚の絵に置き換える
     all.forEach((r, i) => { r.e = embs[i + 1]; });
-    all.sort((a, b) => b.area - a.area);
+    // 名前の分からない物は奥、人や椅子など分かった物は手前に置く。顔の上に別の絵が重ならないように
+    all.sort((a, b) => (a.cls === undefined ? 0 : 1) - (b.cls === undefined ? 0 : 1) || b.area - a.area);
     for (const r of all) { const p = this.choose(scene, r); if (p) put(p, 2); }
     on({ type: 'done', count: placed.length });
     return placed.map((p) => this.out(p, scene));

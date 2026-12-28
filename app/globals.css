@@ -12,11 +12,19 @@ main>video,main>canvas{position:absolute;inset:0;width:100%;height:100%;object-f
 .hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 /* 画面の端からの余白は、上下左右とも同じ値にそろえる */
 header{position:absolute;top:calc(var(--t) + var(--m));left:calc(var(--l) + var(--m));right:calc(var(--r) + var(--m));height:48px;display:flex;align-items:center;justify-content:space-between}
-header i{width:48px}
+header div{display:flex;gap:8px;min-width:48px}
+h1{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;text-align:center;pointer-events:none}
 h1{font-size:20px;line-height:24px;font-weight:700;-webkit-text-stroke:6px #fff;paint-order:stroke fill}
 .round{width:48px;height:48px;border-radius:50%;background:#fff;flex:none;transition:transform .1s}
 .round:active{transform:scale(.92)}
-nav{position:absolute;left:0;right:0;bottom:max(24px,calc(var(--b) + 8px));height:80px;display:flex;align-items:center;justify-content:center}
+nav{position:absolute;left:0;right:0;bottom:max(24px,calc(var(--b) + 8px));height:80px;display:flex;align-items:center;justify-content:center;gap:24px}
+.big{position:relative;width:64px;height:64px;display:grid;place-items:center}
+div.big:active{transform:none}
+.big img{width:40px;height:40px;object-fit:contain}
+.pip{position:absolute;left:calc(var(--l) + var(--m));bottom:max(24px,calc(var(--b) + 8px));border:3px solid #fff;border-radius:8px;background:#fff;overflow:hidden}
+.pip,.pip img{display:block;object-fit:cover}
+.pip img,img.pip{width:auto;height:auto;max-width:min(24vw,240px);max-height:32dvh}
+@media (max-width:639px){h1.tight{font-size:16px;line-height:20px;width:114px;white-space:normal}}
 .flip{position:absolute;left:calc(50% + 88px)}
 #shutter{position:relative;width:80px;height:80px;border-radius:50%;background:#fff;display:grid;place-items:center;transition:transform .1s}
 #shutter:active{transform:scale(.94)}
@@ -24,9 +32,7 @@ nav{position:absolute;left:0;right:0;bottom:max(24px,calc(var(--b) + 8px));heigh
 #shutter b{width:60px;height:60px;border-radius:50%;border:2px solid var(--ink);background:#fff}
 #shutter:active b{background:#e6dfda}
 #shutter:disabled b{opacity:.3}
-#shutter img{width:48px;height:48px;object-fit:contain}
-#shutter>svg:not(.ring){width:32px;height:32px}
-.ring{position:absolute;inset:0;width:80px;height:80px;transform:rotate(-90deg)}
+.ring{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
 .ring circle{stroke:#e6dfda;stroke-width:4}
 .ring .run{stroke:var(--ink);transition:stroke-dasharray .2s}
 .message{position:absolute;left:24px;right:24px;top:50%;transform:translateY(-50%);max-width:320px;margin:auto;background:#fff;border-radius:16px;padding:24px;text-align:center}
