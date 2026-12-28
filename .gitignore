@@ -1,0 +1,9 @@
+node_modules
+.next
+public/ort
+.DS_Store
+.vercel
+*.log
+# いらすとやの素材。公開してよいと確認できるまでリポジトリに入れない
+materials
+public/irasutoya

@@ -1,0 +1,22 @@
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;background:#fff;color:#333;-webkit-text-size-adjust:100%}
+body{font:16px/24px "Hiragino Sans","Noto Sans JP","Yu Gothic",Arial,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:2px solid #333;outline-offset:2px}
+main{--h:calc(100dvh - 288px - env(safe-area-inset-top) - env(safe-area-inset-bottom));--w:min(100vw - 32px,var(--h)*3/4);height:100dvh;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom);display:flex;flex-direction:column;align-items:center;justify-content:center}
+h1{font-size:20px;line-height:24px;font-weight:700;height:64px;width:100%;max-width:720px;display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden}
+.frame{width:var(--w);aspect-ratio:3/4;border:1px solid #ccc;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:none}
+.frame video,.frame canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.frame .mirror{transform:scaleX(-1)}
+.frame p{padding:24px;text-align:center}
+.caption{height:88px;width:100%;max-width:720px;padding:8px 0;text-align:center;font-size:14px;overflow-y:auto}
+.caption li{display:inline}
+.caption li button{display:inline;padding:4px 8px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:#bbb}
+.caption li button[aria-pressed=true]{font-weight:700;text-decoration-color:#333}
+.controls{height:72px;display:flex;gap:8px;align-items:center;flex:none}
+.controls button{height:48px;min-width:128px;padding:0 16px;border:1px solid #999;border-radius:4px}
+.controls .main{background:#333;border-color:#333;color:#fff}
+footer{height:56px;width:100%;max-width:720px;display:flex;justify-content:space-between;align-items:center;font-size:11px;line-height:16px;color:#666;flex:none}
+footer button{height:48px;padding:0 8px;font-size:14px;color:#333}
+@media (min-aspect-ratio:1/1){main{--w:min(100vw - 32px,var(--h)*4/3)}.frame{aspect-ratio:4/3}}

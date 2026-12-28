@@ -1,0 +1,370 @@
+// なにを見ても、いちばん近いイラストを返すための処理。DOMに依存しないので、
+// ブラウザ(worker.js)と素材の下ごしらえ(scripts/index-materials.mjs)で共用する。
+
+export const G = 256; // 領域と見比べに使う格子の長辺
+export const T = 12; // 素材の縮図の一辺
+export const D = 512; // 特徴の次元
+const WORDS = (G * G) / 32;
+
+export function resizeRGBA(src, sw, sh, dw, dh) {
+  // 面積平均(縮小)と最近傍(拡大)。アルファは乗算してから平均する
+  const out = new Uint8ClampedArray(dw * dh * 4);
+  for (let y = 0; y < dh; y++) {
+    const y0 = Math.floor((y * sh) / dh);
+    const y1 = Math.max(y0 + 1, Math.floor(((y + 1) * sh) / dh));
+    for (let x = 0; x < dw; x++) {
+      const x0 = Math.floor((x * sw) / dw);
+      const x1 = Math.max(x0 + 1, Math.floor(((x + 1) * sw) / dw));
+      let r = 0, g = 0, b = 0, a = 0, n = 0;
+      for (let v = y0; v < y1; v++)
+        for (let u = x0; u < x1; u++) {
+          const i = (v * sw + u) * 4, al = src[i + 3];
+          r += src[i] * al; g += src[i + 1] * al; b += src[i + 2] * al; a += al; n++;
+        }
+      const o = (y * dw + x) * 4;
+      if (a) { out[o] = r / a; out[o + 1] = g / a; out[o + 2] = b / a; }
+      out[o + 3] = a / n;
+    }
+  }
+  return out;
+}
+
+export function rgb2lab(r, g, b, out, o) {
+  const f = (c) => { c /= 255; return c > 0.04045 ? ((c + 0.055) / 1.055) ** 2.4 : c / 12.92; };
+  r = f(r); g = f(g); b = f(b);
+  const h = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const x = h((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+  const y = h(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const z = h((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+  out[o] = 116 * y - 16; out[o + 1] = 500 * (x - y); out[o + 2] = 200 * (y - z);
+}
+
+const CM = [0.48145466, 0.4578275, 0.40821073], CS = [0.26862954, 0.26130258, 0.27577711];
+
+// 正方形のRGBA(白地に重ねる)をCLIPの入力に変える
+export function clipInput(list) {
+  const S = 224, t = new Float32Array(list.length * 3 * S * S);
+  list.forEach((im, k) => {
+    for (let i = 0; i < S * S; i++) {
+      const a = im[i * 4 + 3] / 255;
+      for (let c = 0; c < 3; c++)
+        t[k * 3 * S * S + c * S * S + i] = ((im[i * 4 + c] * a + 255 * (1 - a)) / 255 - CM[c]) / CS[c];
+    }
+  });
+  return t;
+}
+
+const pop = (v) => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; };
+const bit = (m, i) => (m[i >>> 5] >>> (i & 31)) & 1;
+
+export class Library {
+  constructor(meta, emb, thumb, conceptEmb, photoMean) {
+    this.items = meta.items; this.n = meta.items.length;
+    this.photoMean = photoMean; this.emb = emb; this.scale = 0.3 / 127;
+    this.conceptEmb = conceptEmb; this.nc = conceptEmb.length / D;
+    this.conceptMeanP = new Float32Array(this.nc);
+    for (let c = 0; c < this.nc; c++) for (let k = 0; k < D; k++) this.conceptMeanP[c] += photoMean[k] * conceptEmb[c * D + k];
+    const n = this.n;
+    this.lab = new Float32Array(n * T * T * 3); this.op = new Uint8Array(n * T * T);
+    this.mean = new Float32Array(n * 3); this.fill = new Float32Array(n); this.aspect = new Float32Array(n);
+    this.used = new Uint16Array(n);
+    for (let i = 0; i < n; i++) {
+      this.aspect[i] = meta.items[i].w / meta.items[i].h;
+      let c = 0, L = 0, A = 0, B = 0;
+      for (let j = 0; j < T * T; j++) {
+        const v = thumb[i * T * T + j];
+        if (!(v & 1)) continue;
+        const o = (i * T * T + j) * 3;
+        rgb2lab(((v >> 11) & 31) * 8.226, ((v >> 6) & 31) * 8.226, ((v >> 1) & 31) * 8.226, this.lab, o);
+        this.op[i * T * T + j] = 1; c++;
+        L += this.lab[o]; A += this.lab[o + 1]; B += this.lab[o + 2];
+      }
+      c = c || 1; this.fill[i] = c / (T * T);
+      this.mean[i * 3] = L / c; this.mean[i * 3 + 1] = A / c; this.mean[i * 3 + 2] = B / c;
+    }
+  }
+}
+
+// 画像の特徴を「ことば」の分布に変える。写真とイラストの画風の差をここで吸収する
+export function conceptScores(e, conceptEmb, nc, bias) {
+  const s = new Float32Array(nc);
+  let m = -1e9;
+  for (let c = 0; c < nc; c++) {
+    let d = 0; const o = c * D;
+    for (let k = 0; k < D; k++) d += e[k] * conceptEmb[o + k];
+    d -= bias ? bias[c] : 0; s[c] = d; if (d > m) m = d;
+  }
+  let z = 0;
+  for (let c = 0; c < nc; c++) { s[c] = Math.exp((s[c] - m) * 60); z += s[c]; }
+  for (let c = 0; c < nc; c++) s[c] /= z;
+  return s;
+}
+export function topConcepts(s, k) {
+  const ix = Array.from(s.keys()).sort((a, b) => s[b] - s[a]).slice(0, k);
+  return ix.map((i) => [i, s[i]]);
+}
+
+export class Engine {
+  // run: { enc(Float32Array)->emb, dec(emb,pts,n)->{masks,iou}, clip(Float32Array,n)->Float32Array }
+  constructor(run, lib) { this.run = run; this.lib = lib; }
+
+  async process(img, on = () => {}, opt = {}) {
+    const { data, w, h } = img;
+    const L = Math.max(w, h), gw = Math.round((w * G) / L), gh = Math.round((h * G) / L);
+    const small = resizeRGBA(data, w, h, gw, gh);
+    const lab = new Float32Array(G * G * 3);
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      const i = (y * gw + x) * 4; rgb2lab(small[i], small[i + 1], small[i + 2], lab, (y * G + x) * 3);
+    }
+    const scene = { data, w, h, gw, gh, lab, L };
+    this.lib.used.fill(0);
+    // いまの絵と元の光景のズレ。最初は白い紙
+    const cur = new Float32Array(G * G * 3);
+    for (let i = 0; i < G * G; i++) cur[i * 3] = 100;
+    const placed = [];
+    const put = (p, layer) => { p.layer = layer; this.paint(p, cur, scene); placed.push(p); this.lib.used[p.i]++; on({ type: 'piece', piece: this.out(p, scene) }); };
+
+    on({ type: 'stage', stage: 'look' });
+    // 横長でも縦長でも、1枚あたりの細かさをそろえる
+    const f = Math.sqrt(gw / gh);
+    for (const p of this.tiles(scene, cur, Math.round(11 * f), 1.8, 1e9)) put(p, 0);
+    for (const p of this.tiles(scene, cur, Math.round(20 * f), 1.6, 300)) put(p, 1);
+    for (const p of this.tiles(scene, cur, Math.round(34 * f), 1.5, 420)) put(p, 1);
+
+    const regions = await this.regions(scene, on);
+    on({ type: 'stage', stage: 'match', total: regions.length });
+    const B = 8;
+    for (let s = 0; s < regions.length; s += B) {
+      const part = regions.slice(s, s + B);
+      const e = await this.run.clip(clipInput(part.map((r) => this.crop(scene, r))), part.length);
+      part.forEach((r, k) => {
+        const p = this.choose(scene, r, e.subarray(k * D, (k + 1) * D), cur, opt);
+        if (p) put(p, 2);
+      });
+      on({ type: 'progress', done: Math.min(s + B, regions.length), total: regions.length });
+    }
+    on({ type: 'done', count: placed.length });
+    return placed.map((p) => this.out(p, scene));
+  }
+
+  out(p, s) {
+    const k = s.L / G;
+    return { i: p.i, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k, rot: p.rot, flip: p.flip, layer: p.layer, named: !!p.named, area: p.area || 0, concept: p.concept ?? -1 };
+  }
+
+  async regions(s, on) {
+    const S = 1024, k = S / s.L, rw = Math.round(s.w * k), rh = Math.round(s.h * k);
+    const r = rw === s.w ? s.data : resizeRGBA(s.data, s.w, s.h, rw, rh);
+    const t = new Float32Array(3 * S * S), m = [123.675, 116.28, 103.53], d = [58.395, 57.12, 57.375];
+    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
+      const i = (y * rw + x) * 4;
+      for (let c = 0; c < 3; c++) t[c * S * S + y * S + x] = (r[i + c] - m[c]) / d[c];
+    }
+    const emb = await this.run.enc(t);
+    const N = 18, pts = [], step = S / N;
+    for (let y = step / 2; y < rh; y += step) for (let x = step / 2; x < rw; x += step) pts.push([x, y]);
+    const found = [], total = s.gw * s.gh, BT = 16;
+    for (let b = 0; b < pts.length; b += BT) {
+      const q = pts.slice(b, b + BT), { masks, iou } = await this.run.dec(emb, Float32Array.from(q.flat()), q.length);
+      for (let j = 0; j < q.length * 3; j++) {
+        if (iou[j] < 0.82) continue;
+        const bits = new Uint32Array(WORDS), o = j * G * G;
+        let hi = 0, lo = 0, x0 = G, y0 = G, x1 = -1, y1 = -1;
+        for (let y = 0; y < s.gh; y++) for (let x = 0; x < s.gw; x++) {
+          const v = masks[o + y * G + x];
+          if (v > -1) lo++;
+          if (v > 1) hi++;
+          if (v > 0) { const i = y * G + x; bits[i >>> 5] |= 1 << (i & 31); if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        }
+        let area = 0; for (let i = 0; i < WORDS; i++) area += pop(bits[i]);
+        if (area < total * 0.0012 || area > total * 0.6 || hi / lo < 0.82) continue;
+        const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+        // 画面の縁をまたぐ薄い帯は壁や床なので、色の層に任せる
+        if (area / (bw * bh) < 0.18 || Math.max(bw / bh, bh / bw) > 9) continue;
+        const sides = (x0 < 2) + (y0 < 2) + (x1 > s.gw - 3) + (y1 > s.gh - 3);
+        if ((sides >= 2 && area > total * 0.07) || (sides >= 1 && area > total * 0.3)) continue;
+        found.push({ bits, area, x0, y0, x1, y1, q: iou[j] * (hi / lo) });
+      }
+      on({ type: 'scan', done: Math.min(b + BT, pts.length), total: pts.length });
+    }
+    found.sort((a, b) => b.q - a.q);
+    const keep = [];
+    for (const f of found) {
+      let ok = true;
+      for (const g of keep) {
+        if (g.area > f.area * 1.6 || f.area > g.area * 1.6) continue;
+        let n = 0; for (let i = 0; i < WORDS; i++) n += pop(f.bits[i] & g.bits[i]);
+        if (n / (f.area + g.area - n) > 0.72) { ok = false; break; }
+      }
+      if (ok) keep.push(f);
+    }
+    return keep.sort((a, b) => b.area - a.area).slice(0, 140);
+  }
+
+  crop(s, r) {
+    const S = 224, out = new Uint8ClampedArray(S * S * 4), k = s.L / G;
+    const side = Math.max(r.x1 - r.x0 + 1, r.y1 - r.y0 + 1) * 1.12, cx = (r.x0 + r.x1 + 1) / 2, cy = (r.y0 + r.y1 + 1) / 2;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const gx = cx + ((x + 0.5) / S - 0.5) * side, gy = cy + ((y + 0.5) / S - 0.5) * side;
+      if (gx < 0 || gy < 0 || gx >= s.gw || gy >= s.gh || !bit(r.bits, (gy | 0) * G + (gx | 0))) continue;
+      const n = Math.max(1, Math.min(4, Math.round((side * k) / S)));
+      const px = Math.min(s.w - n, (gx * k) | 0), py = Math.min(s.h - n, (gy * k) | 0), o = (y * S + x) * 4;
+      let a = 0, b = 0, c = 0;
+      for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) { const i = ((py + v) * s.w + px + u) * 4; a += s.data[i]; b += s.data[i + 1]; c += s.data[i + 2]; }
+      out[o] = a / (n * n); out[o + 1] = b / (n * n); out[o + 2] = c / (n * n); out[o + 3] = 255;
+    }
+    return out;
+  }
+
+  choose(s, r, e, cur, opt) {
+    const lib = this.lib, n = lib.n, q = new Float32Array(D);
+    let z = 0; for (let k = 0; k < D; k++) { q[k] = e[k] - lib.photoMean[k]; z += q[k] * q[k]; }
+    z = Math.sqrt(z); for (let k = 0; k < D; k++) q[k] /= z;
+    const cs = conceptScores(e, lib.conceptEmb, lib.nc, lib.conceptMeanP);
+    const root = cs.map(Math.sqrt);
+    const best = topConcepts(cs, 1)[0];
+    const sem = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let d = 0, o = i * D; const E = lib.emb;
+      for (let k = 0; k < D; k++) d += q[k] * E[o + k];
+      let c = 0; for (const [j, v] of lib.items[i].c) c += root[j] * Math.sqrt(v);
+      sem[i] = d * lib.scale + 0.55 * c;
+    }
+    // 候補は「見た目が近いもの」を主に、「意味が近いもの」も少し混ぜる。
+    // 照明がUFOになってもよい。似ていることだけが基準になる
+    const top = new Set([...topk(this.looks(s, r), 110), ...topk(sem, 40)]);
+    let win = null;
+    for (const i of top) {
+      const f = this.fit(s, r, i);
+      const score = f.iou * 1.5 - f.err * 0.022 + sem[i] * 0.45 - Math.min(4, lib.used[i]) * 0.04;
+      if (!win || score > win.score) win = { ...f, i, score, sem: sem[i] };
+    }
+    if (!win) return null;
+    // 見比べ：はみ出す分も含めて、置いた範囲が元の光景に近づくときだけ置く。大きい1枚ほど厳しく見る
+    const big = Math.min(1, r.area / (s.gw * s.gh) / 0.08);
+    if (win.iou < 0.42 + big * 0.2 || this.gain(s, win, cur) < -7 + big * 7) return null;
+    win.named = true; win.concept = best[0]; win.area = r.area;
+    return win;
+  }
+
+  // 領域を素材と同じ大きさの縮図にして、全素材と輪郭・色・縦横比を一度に比べる
+  looks(s, r) {
+    const lib = this.lib, bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, N = T * T;
+    const on = new Uint8Array(N), L = new Float32Array(N * 3), v = new Float32Array(lib.n), la = Math.log(bw / bh);
+    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+      const g = ((r.y0 + ((y + 0.5) * bh) / T) | 0) * G + ((r.x0 + ((x + 0.5) * bw) / T) | 0), j = y * T + x;
+      on[j] = bit(r.bits, g); L[j * 3] = s.lab[g * 3]; L[j * 3 + 1] = s.lab[g * 3 + 1]; L[j * 3 + 2] = s.lab[g * 3 + 2];
+    }
+    for (let i = 0; i < lib.n; i++) {
+      let top = -1e9;
+      for (let f = 0; f < 2; f++) {
+        let I = 0, U = 0, e = 0;
+        for (let j = 0; j < N; j++) {
+          const q = i * N + (f ? j - (j % T) + T - 1 - (j % T) : j), o = lib.op[q];
+          if (o | on[j]) U++;
+          if (o & on[j]) { I++; e += Math.abs(lib.lab[q * 3] - L[j * 3]) + Math.abs(lib.lab[q * 3 + 1] - L[j * 3 + 1]) + Math.abs(lib.lab[q * 3 + 2] - L[j * 3 + 2]); }
+        }
+        top = Math.max(top, (1.5 * I) / U - (I ? e / I : 100) * 0.015);
+      }
+      v[i] = top - Math.abs(Math.log(lib.aspect[i]) - la) * 0.7;
+    }
+    return v;
+  }
+
+  gain(s, p, cur) {
+    const next = cur.slice(); this.paint(p, next, s);
+    const d = (c, i) => Math.hypot(c[i] - s.lab[i], c[i + 1] - s.lab[i + 1], c[i + 2] - s.lab[i + 2]);
+    let e = 0, n = 0;
+    for (let y = 0; y < s.gh; y++) for (let x = 0; x < s.gw; x++) {
+      const i = (y * G + x) * 3;
+      if (next[i] !== cur[i] || next[i + 1] !== cur[i + 1] || next[i + 2] !== cur[i + 2]) { e += d(cur, i) - d(next, i); n++; }
+    }
+    return n ? e / n : 0;
+  }
+
+  // 輪郭がいちばん重なる位置・大きさ・傾き・向きを探す
+  fit(s, r, i) {
+    const lib = this.lib, bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, asp = lib.aspect[i];
+    const cx = r.x0 + bw / 2, cy = r.y0 + bh / 2;
+    const hc = Math.min(bh, bw / asp), hv = Math.max(bh, bw / asp);
+    let best = null;
+    const test = (x, y, h, rot, flip) => {
+      const w = h * asp, c = Math.cos(rot), sn = Math.sin(rot), o = i * T * T;
+      let op = 0, inn = 0, err = 0;
+      for (let v = 0; v < T; v++) for (let u = 0; u < T; u++) {
+        const j = o + v * T + (flip ? T - 1 - u : u);
+        if (!lib.op[j]) continue;
+        op++;
+        const dx = ((u + 0.5) / T - 0.5) * w, dy = ((v + 0.5) / T - 0.5) * h;
+        const gx = Math.floor(x + dx * c - dy * sn), gy = Math.floor(y + dx * sn + dy * c);
+        if (gx < 0 || gy < 0 || gx >= s.gw || gy >= s.gh) continue;
+        const g = gy * G + gx; if (!bit(r.bits, g)) continue;
+        inn++;
+        err += Math.hypot(lib.lab[j * 3] - s.lab[g * 3], lib.lab[j * 3 + 1] - s.lab[g * 3 + 1], lib.lab[j * 3 + 2] - s.lab[g * 3 + 2]);
+      }
+      const cell = (w * h) / (T * T), I = inn * cell, iou = I / (op * cell + r.area - I + 1e-6);
+      err = inn ? err / inn : 100;
+      const v = iou - err * 0.004 - Math.abs(rot) * 0.1;
+      if (!best || v > best.v) best = { v, iou: Math.min(1, iou), err, x, y, w, h, rot, flip };
+    };
+    for (const flip of [0, 1]) for (const rot of [0, -0.3, 0.3]) for (const k of [0, 0.35, 0.8]) test(cx, cy, hc + (hv - hc) * k, rot, flip);
+    for (let d = Math.max(bw, bh) * 0.12; d > 1.2; d *= 0.5) {
+      const b = best;
+      for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) test(b.x + dx, b.y + dy, b.h, b.rot, b.flip);
+      for (const m of [0.9, 1.1]) test(best.x, best.y, best.h * m, best.rot, best.flip);
+      for (const a of [-0.14, 0.14]) test(best.x, best.y, best.h, best.rot + a, best.flip);
+    }
+    return best;
+  }
+
+  paint(p, cur, s) {
+    const lib = this.lib, c = Math.cos(p.rot), sn = Math.sin(p.rot), R = Math.hypot(p.w, p.h) / 2, o = p.i * T * T;
+    for (let y = Math.max(0, Math.floor(p.y - R)); y < Math.min(s.gh, p.y + R); y++)
+      for (let x = Math.max(0, Math.floor(p.x - R)); x < Math.min(s.gw, p.x + R); x++) {
+        const dx = x + 0.5 - p.x, dy = y + 0.5 - p.y;
+        let u = Math.floor(((dx * c + dy * sn) / p.w + 0.5) * T); const v = Math.floor(((-dx * sn + dy * c) / p.h + 0.5) * T);
+        if (u < 0 || v < 0 || u >= T || v >= T) continue;
+        if (p.flip) u = T - 1 - u;
+        const j = o + v * T + u; if (!lib.op[j]) continue;
+        const g = (y * G + x) * 3; cur[g] = lib.lab[j * 3]; cur[g + 1] = lib.lab[j * 3 + 1]; cur[g + 2] = lib.lab[j * 3 + 2];
+      }
+  }
+
+  // 意味のない面(壁、床、空)は、色だけを頼りに敷きつめる。名前は付けない
+  tiles(s, cur, across, over, limit) {
+    const lib = this.lib, step = s.gw / across, jobs = [];
+    const rand = mulberry(across * 7919);
+    for (let y = step / 2, row = 0; y < s.gh + step / 2; y += step * 0.92, row++)
+      for (let x = (row % 2 ? 0 : step / 2); x < s.gw + step / 2; x += step) {
+        let L = 0, A = 0, B = 0, n = 0, e = 0;
+        for (let v = Math.max(0, y - step / 2 | 0); v < Math.min(s.gh, y + step / 2); v += 2)
+          for (let u = Math.max(0, x - step / 2 | 0); u < Math.min(s.gw, x + step / 2); u += 2) {
+            const g = (v * G + u) * 3; L += s.lab[g]; A += s.lab[g + 1]; B += s.lab[g + 2]; n++;
+            e += Math.hypot(cur[g] - s.lab[g], cur[g + 1] - s.lab[g + 1], cur[g + 2] - s.lab[g + 2]);
+          }
+        if (n) jobs.push({ x, y, c: [L / n, A / n, B / n], e: e / n });
+      }
+    if (limit < jobs.length) { jobs.sort((a, b) => b.e - a.e); jobs.length = limit; }
+    const local = new Map();
+    return jobs.map(({ x, y, c }) => {
+      let best = -1, bv = 1e9;
+      for (let i = 0; i < lib.n; i++) {
+        if (lib.fill[i] < 0.5 || lib.aspect[i] > 2 || lib.aspect[i] < 0.5) continue;
+        const d = Math.hypot((lib.mean[i * 3] - c[0]) * 1.0, (lib.mean[i * 3 + 1] - c[1]) * 1.2, (lib.mean[i * 3 + 2] - c[2]) * 1.2);
+        const v = d + (local.get(i) || 0) * 1.4 - lib.fill[i] * 9 + rand() * 1.5;
+        if (v < bv) { bv = v; best = i; }
+      }
+      local.set(best, (local.get(best) || 0) + 1);
+      const side = step * over, a = lib.aspect[best], h = side / Math.sqrt(a);
+      return { i: best, x, y, h, w: h * a, rot: (rand() - 0.5) * 0.7, flip: rand() > 0.5 ? 1 : 0 };
+    });
+  }
+}
+
+function topk(v, k) {
+  k = Math.min(k, v.length);
+  const s = Float32Array.from(v).sort(), t = s[s.length - k], r = [];
+  for (let i = 0; i < v.length && r.length < k; i++) if (v[i] >= t) r.push(i);
+  return r;
+}
+function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
