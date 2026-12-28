@@ -125,11 +125,10 @@ export class Engine {
     const put = (p, layer) => { p.layer = layer; this.paint(p, cur, scene); placed.push(p); this.lib.used[p.i]++; on({ type: 'piece', piece: this.out(p, scene) }); };
 
     on({ type: 'stage', stage: 'look' });
-    // 横長でも縦長でも、1枚あたりの細かさをそろえる
-    const f = Math.sqrt(gw / gh);
-    for (const p of this.tiles(scene, cur, Math.round(11 * f), 1.8, 1e9)) put(p, 0);
-    for (const p of this.tiles(scene, cur, Math.round(20 * f), 1.6, 300)) put(p, 1);
-    for (const p of this.tiles(scene, cur, Math.round(34 * f), 1.5, 420)) put(p, 1);
+    const used = new Uint8Array(this.lib.n);
+    // 下敷き(隙間から紙が見えないように、半マスずらす)と、その上の面
+    for (const p of this.ground(scene, 4, 5, 0.5, used)) put(p, 0);
+    for (const p of this.ground(scene, 2, 9, 0, used)) put(p, 1);
 
     const regions = await this.regions(scene, on);
     on({ type: 'stage', stage: 'match', total: regions.length });
@@ -161,7 +160,7 @@ export class Engine {
       for (let c = 0; c < 3; c++) t[c * S * S + y * S + x] = (r[i + c] - m[c]) / d[c];
     }
     const emb = await this.run.enc(t);
-    const N = 18, pts = [], step = S / N;
+    const N = 20, pts = [], step = S / N;
     for (let y = step / 2; y < rh; y += step) for (let x = step / 2; x < rw; x += step) pts.push([x, y]);
     const found = [], total = s.gw * s.gh, BT = 16;
     for (let b = 0; b < pts.length; b += BT) {
@@ -242,7 +241,7 @@ export class Engine {
     if (!win) return null;
     // 見比べ：はみ出す分も含めて、置いた範囲が元の光景に近づくときだけ置く。大きい1枚ほど厳しく見る
     const big = Math.min(1, r.area / (s.gw * s.gh) / 0.08);
-    if (win.iou < 0.42 + big * 0.2 || this.gain(s, win, cur) < -7 + big * 7) return null;
+    if (win.iou < 0.42 + big * 0.1 || this.gain(s, win, cur) < -14 + big * 8) return null;
     win.named = true; win.concept = best[0]; win.area = r.area;
     return win;
   }
@@ -330,34 +329,46 @@ export class Engine {
       }
   }
 
-  // 意味のない面(壁、床、空)は、色だけを頼りに敷きつめる。名前は付けない
-  tiles(s, cur, across, over, limit) {
-    const lib = this.lib, step = s.gw / across, jobs = [];
-    const rand = mulberry(across * 7919);
-    for (let y = step / 2, row = 0; y < s.gh + step / 2; y += step * 0.92, row++)
-      for (let x = (row % 2 ? 0 : step / 2); x < s.gw + step / 2; x += step) {
-        let L = 0, A = 0, B = 0, n = 0, e = 0;
-        for (let v = Math.max(0, y - step / 2 | 0); v < Math.min(s.gh, y + step / 2); v += 2)
-          for (let u = Math.max(0, x - step / 2 | 0); u < Math.min(s.gw, x + step / 2); u += 2) {
-            const g = (v * G + u) * 3; L += s.lab[g]; A += s.lab[g + 1]; B += s.lab[g + 2]; n++;
-            e += Math.hypot(cur[g] - s.lab[g], cur[g + 1] - s.lab[g + 1], cur[g + 2] - s.lab[g + 2]);
-          }
-        if (n) jobs.push({ x, y, c: [L / n, A / n, B / n], e: e / n });
+  // 物ではない面(壁、床、空)を埋める。平らな面は大きな1枚で、込み入った所だけ小さくする。
+  // 一様に細かく敷くとモザイク画になり、「物が別の物になる」感じが消えてしまう
+  ground(s, coarse, fine, shift, used) {
+    const lib = this.lib, max = Math.min(s.gw, s.gh) / coarse, min = Math.min(s.gw, s.gh) / fine, cells = [];
+    const split = (x, y, w, h) => {
+      let n = 0; const m = [0, 0, 0], v = [0, 0, 0];
+      for (let b = Math.max(0, y | 0); b < Math.min(s.gh, y + h); b += 2) for (let a = Math.max(0, x | 0); a < Math.min(s.gw, x + w); a += 2) {
+        const g = (b * G + a) * 3; n++; for (let c = 0; c < 3; c++) { m[c] += s.lab[g + c]; v[c] += s.lab[g + c] ** 2; }
       }
-    if (limit < jobs.length) { jobs.sort((a, b) => b.e - a.e); jobs.length = limit; }
-    const local = new Map();
-    return jobs.map(({ x, y, c }) => {
-      let best = -1, bv = 1e9;
-      for (let i = 0; i < lib.n; i++) {
-        if (lib.fill[i] < 0.5 || lib.aspect[i] > 2 || lib.aspect[i] < 0.5) continue;
-        const d = Math.hypot((lib.mean[i * 3] - c[0]) * 1.0, (lib.mean[i * 3 + 1] - c[1]) * 1.2, (lib.mean[i * 3 + 2] - c[2]) * 1.2);
-        const v = d + (local.get(i) || 0) * 1.4 - lib.fill[i] * 9 + rand() * 1.5;
-        if (v < bv) { bv = v; best = i; }
+      if (!n) return;
+      let sd = 0; for (let c = 0; c < 3; c++) { m[c] /= n; sd += Math.max(0, v[c] / n - m[c] ** 2); }
+      if (Math.sqrt(sd) > 15 && Math.min(w, h) / 2 >= min) { for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) split(x + (i * w) / 2, y + (j * h) / 2, w / 2, h / 2); return; }
+      cells.push({ x: x + w / 2, y: y + h / 2, w, h, m });
+    };
+    const nx = Math.max(1, Math.round(s.gw / max)), ny = Math.max(1, Math.round(s.gh / max));
+    for (let j = -shift; j < ny; j++) for (let i = -shift; i < nx; i++) split((i * s.gw) / nx, (j * s.gh) / ny, s.gw / nx, s.gh / ny);
+    cells.sort((a, b) => b.w * b.h - a.w * a.h);
+    const out = [];
+    for (const c of cells) {
+      const v = new Float32Array(lib.n);
+      for (let i = 0; i < lib.n; i++)
+        v[i] = -Math.hypot(lib.mean[i * 3] - c.m[0], lib.mean[i * 3 + 1] - c.m[1], lib.mean[i * 3 + 2] - c.m[2]) + lib.fill[i] * 24 - Math.abs(Math.log((lib.aspect[i] * c.h) / c.w)) * 8 - used[i] * 9;
+      let win = null;
+      for (const i of topk(v, 60)) for (const flip of [0, 1]) for (const rot of [0, -0.25, 0.25]) {
+        const h = Math.max(c.h, c.w / lib.aspect[i]) * 1.3, p = { i, x: c.x, y: c.y, w: h * lib.aspect[i], h, rot, flip };
+        // 面からのズレと、絵の中の込み入り具合をまとめて見る
+        let e = 0, n = 0; const co = Math.cos(rot), sn = Math.sin(rot);
+        for (let b = 0; b < T; b++) for (let a = 0; a < T; a++) {
+          const j = i * T * T + b * T + (flip ? T - 1 - a : a), dx = ((a + 0.5) / T - 0.5) * p.w, dy = ((b + 0.5) / T - 0.5) * p.h;
+          const gx = (p.x + dx * co - dy * sn) | 0, gy = (p.y + dx * sn + dy * co) | 0;
+          if (gx < 0 || gy < 0 || gx >= s.gw || gy >= s.gh) continue;
+          n++; const g = (gy * G + gx) * 3;
+          e += lib.op[j] ? Math.hypot(lib.lab[j * 3] - s.lab[g], lib.lab[j * 3 + 1] - s.lab[g + 1], lib.lab[j * 3 + 2] - s.lab[g + 2]) : 38;
+        }
+        const score = e / n + used[i] * 9;
+        if (!win || score < win.score) win = { ...p, score };
       }
-      local.set(best, (local.get(best) || 0) + 1);
-      const side = step * over, a = lib.aspect[best], h = side / Math.sqrt(a);
-      return { i: best, x, y, h, w: h * a, rot: (rand() - 0.5) * 0.7, flip: rand() > 0.5 ? 1 : 0 };
-    });
+      used[win.i]++; out.push(win);
+    }
+    return out;
   }
 }
 
@@ -367,4 +378,3 @@ function topk(v, k) {
   for (let i = 0; i < v.length && r.length < k; i++) if (v[i] >= t) r.push(i);
   return r;
 }
-function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
