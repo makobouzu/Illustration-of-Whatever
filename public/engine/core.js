@@ -135,7 +135,7 @@ export class Library {
         // 横に長く写っていれば寝ている、縦に長ければ寝ていない
         if (LIST[k].en.startsWith('a person lying')) p[k] *= wide > 1.5 ? 6 : wide > 1.1 ? 2 : wide < 0.7 ? 0.1 : 1;
         // 全身が細長く写っていれば、しゃがんでも座ってもいない
-        if (!animal && !cut && wide < 0.6 && /crouching|sitting/.test(LIST[k].en)) p[k] *= wide < 0.5 ? 0.06 : 0.3;
+        if (!animal && wide < 0.6 && (cut ? /crouching/ : /crouching|sitting/).test(LIST[k].en)) p[k] *= wide < 0.5 ? 0.06 : 0.3;
         z += p[k];
       }
       for (const k of at) p[k] /= z;
@@ -258,13 +258,6 @@ export class Engine {
     // 壁や床などの面は、その形に切り抜いたイラストの一部で埋める
     for (const r of this.fields(scene, surfaces, objects, fine, !!bg)) { const p = this.cover(scene, r); if (p) put(p, 1); }
 
-    // 同じ場面の人は、たいてい同じことをしている。動作の判断を分け合い、1人だけの読み違いを減らす
-    const people = objects.filter((o) => o.cls === 0 && o.tags && !o.part);
-    if (people.length > 1) {
-      const at = LIST.map((t, k) => (t.g === 'act' ? k : -1)).filter((k) => k >= 0), W = people.reduce((a, o) => a + o.sure, 0), avg = at.map((k) => people.reduce((a, o) => a + o.tags[k] * o.sure, 0) / W);
-      for (const o of people) at.forEach((k, j) => { o.tags[k] = o.tags[k] * 0.55 + avg[j] * 0.45; });
-    }
-
     // 3. 大きいものから順に、1つの物を1枚の絵に置き換える
     all.forEach((r, i) => { r.e = embs[i + 1]; });
     const live = objects.filter((o) => [0, 15, 16].includes(o.cls)).sort((a, b) => b.area - a.area).slice(0, 8);
@@ -273,9 +266,16 @@ export class Engine {
       live.forEach((o, i) => {
         const near = new Set(det.filter((d) => d.c !== 0 && this.touch(d.b, o, scene)).map((d) => d.c));
         o.tags = this.lib.read(e.subarray(i * D, (i + 1) * D), this.lib.photoMean, near, (o.x1 - o.x0 + 1) / (o.y1 - o.y0 + 1), o.cls !== 0, o.y1 > gh - 4);
+        o.lap = o.cls === 0 && det.some((d) => (d.c === 15 || d.c === 16) && this.within(d.b, o, scene) > 0.6);
         if (o.cls === 0) this.body(o, gw, gh);
         o.sure = Math.min(1, o.area / (gw * gh) / 0.03); // 小さく写ったものは札があてにならない
       });
+    }
+    // 同じ場面の人は、たいてい同じことをしている。動作の判断を分け合い、1人だけの読み違いを減らす
+    const people = objects.filter((o) => o.cls === 0 && o.tags && !o.part);
+    if (people.length > 1) {
+      const at = LIST.map((t, k) => (t.g === 'act' ? k : -1)).filter((k) => k >= 0), W = people.reduce((a, o) => a + o.sure, 0), avg = at.map((k) => people.reduce((a, o) => a + o.tags[k] * o.sure, 0) / W);
+      for (const o of people) at.forEach((k, j) => { o.tags[k] = o.tags[k] * 0.55 + avg[j] * 0.45; });
     }
     // 名前の分からない物は奥、人や椅子など分かった物は手前に置く。顔の上に別の絵が重ならないように
     all.sort((a, b) => (a.cls === undefined ? 0 : 1) - (b.cls === undefined ? 0 : 1) || b.area - a.area);
@@ -325,12 +325,19 @@ export class Engine {
     // 小さい人は、顔があっても見つけられないので決めつけない
     if (Math.max(w, h) < 60 || o.area < gw * gh * 0.03) return;
     const leg = P('the legs and knees of a person') + P('the feet or shoes of a person'), torso = P('the torso of a person without a head'), skin = P('a close-up of a hand') + P('an arm of a person');
+    // 顔が写っていない人の上に犬や猫が乗っていれば、そこは膝の上
+    if (o.lap) { o.part = 'body'; o.cut = [0.58, 1]; return; }
     if (top && !(w > h * 1.3 && leg < 0.3)) { o.part = 'body'; o.cut = leg > torso * 2.5 && !foot ? [0.58, 1] : [0.42, foot ? 0.88 : 1]; return; }
     if ((side || foot) && skin > 0.5 && skin > leg) { o.part = 'skin'; return; }
     if ((side || foot) && leg > 0.45) { o.part = 'body'; o.cut = [0.58, 1]; return; }
     if (h > w * 0.9) put('the back of a person seen from behind', 0.6);
   }
 
+  // 検出した物の枠が、どれだけこの領域の枠に収まっているか
+  within(b, o, s) {
+    const k = G / s.L, x = Math.min(b[2] * k, o.x1) - Math.max(b[0] * k, o.x0), y = Math.min(b[3] * k, o.y1) - Math.max(b[1] * k, o.y0);
+    return x > 0 && y > 0 ? (x * y) / ((b[2] - b[0]) * (b[3] - b[1]) * k * k) : 0;
+  }
   touch(b, o, s) {
     const k = G / s.L, w = (o.x1 - o.x0) * 0.12, x = Math.min(b[2] * k, o.x1 + w) - Math.max(b[0] * k, o.x0 - w), y = Math.min(b[3] * k, o.y1 + w) - Math.max(b[1] * k, o.y0 - w);
     return x > 0 && y > 0 && x * y > 0.25 * Math.min((b[2] - b[0]) * (b[3] - b[1]) * k * k, (o.x1 - o.x0) * (o.y1 - o.y0));
@@ -549,11 +556,18 @@ export class Engine {
   }
 
   // 体の一部：人物の絵から、写っている部位だけを使う
+  chin(i, a) {
+    const lib = this.lib, v0 = Math.ceil(a * T); let c = 0, n = 0;
+    for (let v = v0; v < v0 + 2; v++) for (let u = 0; u < T; u++) { const j = i * T * T + v * T + u; if (!lib.op[j]) continue; n++; const L = lib.lab[j * 3], A = lib.lab[j * 3 + 1], B = lib.lab[j * 3 + 2]; if (L > 62 && A > 5 && A < 38 && B > 9 && B < 50) c++; }
+    return n > 0 && c > n * 0.4;
+  }
   limb(s, r) {
     const lib = this.lib, n = lib.n, [a, b] = r.cut, q = this.query(r.e), v = new Float32Array(n), t = this.tone(s, { ...r }), k = a < 0.5 ? 1 : 2;
     const mid = [0, 1, 2].map((c) => (t[c] + t[3 + c] + t[6 + c]) / 3);
     for (let i = 0; i < n; i++) {
       const f = lib.flag[i]; if (!(f & FLAG.human) || f & (FLAG.group | FLAG.plain) || lib.aspect[i] > 0.56 || !lib.skin[i] || (lib.tag[i * 2 + (BABY >>> 5)] >>> (BABY & 31)) & 1) { v[i] = -9; continue; }
+      // 切り口の近くに顔やあごが残る絵は使わない
+      if (this.chin(i, a)) { v[i] = -9; continue; }
       const o = i * 9 + k * 3; v[i] = this.sim(q, i) * 0.6 + lib.agree(r.tags, i) * 0.6 - Math.hypot((lib.band[o] - mid[0]) * 0.7, (lib.band[o + 1] - mid[1]) * 1.4, (lib.band[o + 2] - mid[2]) * 1.4) * 0.014 - lib.used[i] * 0.2;
     }
     let win = null;
