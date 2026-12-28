@@ -7,6 +7,14 @@ const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} 
 const FLIP = 'M5 10a7.4 7.4 0 0 1 13.4-2M19 14a7.4 7.4 0 0 1-13.4 2M19.2 3.8v4.6h-4.6M4.8 20.2v-4.6h4.6';
 const SAVE = 'M12 15V3.5M8 7l4-4 4 4M8 9.5H5.5v11h13v-11H16', SHUT = 'M7 7l10 10M17 7L7 17';
 
+// 面の形の型紙。1マス広げて、隣の面との隙間をなくす
+function stencil({ bits, w, h }) {
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d'), d = g.createImageData(w, h);
+  const at = (x, y) => x >= 0 && y >= 0 && x < w && y < h && (bits[(y * 256 + x) >>> 5] >>> ((y * 256 + x) & 31)) & 1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (at(x, y) || at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1)) d.data[(y * w + x) * 4 + 3] = 255;
+  g.putImageData(d, 0, 0); return c;
+}
+
 export default function Whatever() {
   const [lang, setLang] = useState('en');
   const [mode, setMode] = useState('live'); // live work done
@@ -55,9 +63,10 @@ export default function Whatever() {
     chain.current = chain.current.then(async () => {
       const i = await im, c = canvas.current;
       if (id !== job.current || !i || !c) return;
-      const g = c.getContext('2d'), k = OUT / LONG;
+      const k = OUT / LONG, to = p.clip ? Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }) : c, g = to.getContext('2d');
       g.save(); g.translate(p.x * k, p.y * k); g.rotate(p.rot); if (p.flip) g.scale(-1, 1);
       g.drawImage(i, (-p.w / 2) * k, (-p.h / 2) * k, p.w * k, p.h * k); g.restore();
+      if (p.clip) { g.globalCompositeOperation = 'destination-in'; g.imageSmoothingQuality = 'high'; g.drawImage(stencil(p.clip), 0, 0, c.width, c.height); c.getContext('2d').drawImage(to, 0, 0); }
       setNow(f);
       await new Promise((r) => setTimeout(r, p.named ? 140 : 60));
     });

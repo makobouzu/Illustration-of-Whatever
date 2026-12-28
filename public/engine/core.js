@@ -157,7 +157,7 @@ export class Engine {
     // 1. 何が写っているかを探す
     on({ type: 'scan', done: 0, total: 1 });
     const det = await this.detect(scene);
-    const { objects, parts } = await this.regions(scene, det, on);
+    const { objects, parts, surfaces } = await this.regions(scene, det, on);
 
     // 2. 全体の雰囲気に近い背景を1枚敷く。なければ大きな絵で面を埋める
     const all = [...objects, ...parts], whole = { full: true, x0: 0, y0: 0, x1: gw - 1, y1: gh - 1 };
@@ -171,6 +171,10 @@ export class Engine {
     if (bg) put(bg, 0);
     else { const used = new Uint8Array(this.lib.n); for (const p of this.ground(scene, 2, 2.2, 0.5, used)) put(p, 0); for (const p of this.ground(scene, 1.4, 3, 0, used)) put(p, 1); }
 
+    // 壁や床などの面は、その形に切り抜いたイラストの一部で埋める
+    surfaces.sort((a, b) => b.area - a.area);
+    for (const r of surfaces) { const p = this.cover(scene, r); if (p) put(p, 1); }
+
     // 3. 大きいものから順に、1つの物を1枚の絵に置き換える
     all.forEach((r, i) => { r.e = embs[i + 1]; });
     all.sort((a, b) => b.area - a.area);
@@ -181,7 +185,7 @@ export class Engine {
 
   out(p, s) {
     const k = s.L / G;
-    return { i: p.i, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k, rot: p.rot, flip: p.flip, layer: p.layer, named: !!p.named, area: p.area || 0, concept: p.concept ?? -1, cls: p.cls };
+    return { i: p.i, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k, rot: p.rot, flip: p.flip, layer: p.layer, named: !!p.named, area: p.area || 0, cls: p.cls, clip: p.clip ? { bits: p.clip, w: s.gw, h: s.gh } : null };
   }
 
   async detect(s) {
@@ -230,7 +234,7 @@ export class Engine {
       const q = det.slice(b, b + 16), { masks } = await this.run.dec(emb, Float32Array.from(q.flatMap((f) => f.b.map((v) => v * k))), Float32Array.from(q.flatMap(() => [2, 3])), q.length);
       q.forEach((f, j) => { const g = read(masks, j * 4 * G * G); if (g.area > total * 0.0008) objects.push({ ...g, cls: f.c, p: f.p }); });
     }
-    const N = 14, pts = [], step = S / N, found = [], BT = 16;
+    const N = 14, pts = [], step = S / N, found = [], walls = [], BT = 16;
     const inside = new Uint8Array(G * G); for (const o of objects) for (let i = 0; i < G * G; i++) if (bit(o.bits, i)) inside[i] = 1;
     for (let y = step / 2; y < rh; y += step) for (let x = step / 2; x < rw; x += step) if (!inside[((y / 4) | 0) * G + ((x / 4) | 0)]) pts.push([x, y]);
     for (let b = 0; b < pts.length; b += BT) {
@@ -238,10 +242,12 @@ export class Engine {
       for (let j = 0; j < q.length; j++) for (let c = 1; c < 4; c++) {
         if (iou[j * 4 + c] < 0.85) continue;
         const f = read(masks, (j * 4 + c) * G * G), bw = f.x1 - f.x0 + 1, bh = f.y1 - f.y0 + 1;
-        if (f.area < total * 0.006 || f.area > total * 0.45 || f.st < 0.85 || f.area / (bw * bh) < 0.3 || Math.max(bw / bh, bh / bw) > 6) continue;
+        if (f.area < total * 0.006 || f.st < 0.85) continue;
+        if (f.area > total * 0.45) { if (f.area < total * 0.92) walls.push({ ...f, q: iou[j * 4 + c] * f.st }); continue; }
+        if (f.area / (bw * bh) < 0.3 || Math.max(bw / bh, bh / bw) > 6) { if (f.area > total * 0.03) walls.push({ ...f, q: iou[j * 4 + c] * f.st * 0.95 }); continue; }
         // 縁に広く接する面は、壁や床なので背景に任せる
         const sides = (f.x0 < 2) + (f.y0 < 2) + (f.x1 > s.gw - 3) + (f.y1 > s.gh - 3);
-        if ((sides >= 2 && f.area > total * 0.04) || (sides >= 1 && f.area > total * 0.2)) continue;
+        if ((sides >= 2 && f.area > total * 0.04) || (sides >= 1 && f.area > total * 0.2)) { walls.push({ ...f, q: iou[j * 4 + c] * f.st }); continue; }
         found.push({ ...f, q: iou[j * 4 + c] * f.st * (1 + Math.min(0.1, f.area / total)) });
       }
       on({ type: 'scan', done: Math.min(b + BT, pts.length), total: pts.length });
@@ -255,7 +261,14 @@ export class Engine {
       if (objects.some((o) => { const n = over(f, o); return n > f.area * 0.4 || n > o.area * 0.6; })) continue;
       if (parts.every((g) => over(f, g) < 0.35 * Math.min(f.area, g.area))) parts.push(f);
     }
-    return { objects, parts };
+    walls.sort((a, b) => b.q - a.q);
+    const surfaces = [];
+    for (const f of walls) {
+      if (surfaces.length >= 10) break;
+      if (objects.some((o) => over(f, o) > f.area * 0.5)) continue;
+      if (surfaces.every((g) => over(f, g) < 0.3 * Math.min(f.area, g.area))) surfaces.push(f);
+    }
+    return { objects, parts, surfaces };
   }
 
   backdrop(s, e) {
@@ -273,6 +286,31 @@ export class Engine {
       if (!win || score > win.score) win = { ...p, score, err: err / n };
     }
     return win.err < 45 ? win : null;
+  }
+
+  cover(s, r) {
+    const lib = this.lib, bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, st = Math.max(2, Math.round(Math.sqrt(r.area / 260))), pts = [], m = [0, 0, 0];
+    for (let y = r.y0; y <= r.y1; y += st) for (let x = r.x0; x <= r.x1; x += st) { const g = y * G + x; if (!bit(r.bits, g)) continue; pts.push(x, y); for (let c = 0; c < 3; c++) m[c] += s.lab[g * 3 + c]; }
+    const n = pts.length / 2; if (!n) return null;
+    for (let c = 0; c < 3; c++) m[c] /= n;
+    const v = new Float32Array(lib.n);
+    for (let i = 0; i < lib.n; i++) v[i] = -Math.hypot(lib.mean[i * 3] - m[0], (lib.mean[i * 3 + 1] - m[1]) * 1.3, (lib.mean[i * 3 + 2] - m[2]) * 1.3) + lib.fill[i] * 20 - (lib.plain[i] || lib.group[i] ? 60 : 0) - (lib.human[i] ? 25 : 0) - lib.used[i] * 20;
+    let win = null;
+    for (const i of topk(v, 90)) for (const k of [1, 1.4, 2, 3]) {
+      const a = lib.aspect[i], h = Math.max(bh, bw / a) * k * 1.02, w = h * a;
+      for (const ox of k > 1 ? [-1, 0, 1] : [0]) for (const oy of k > 1 ? [-1, 0, 1] : [0]) {
+        const x = (r.x0 + r.x1 + 1) / 2 + (ox * (w - bw)) / 3, y = (r.y0 + r.y1 + 1) / 2 + (oy * (h - bh)) / 3; let e = 0;
+        for (let q = 0; q < pts.length; q += 2) {
+          const u = Math.floor(((pts[q] + 0.5 - x) / w + 0.5) * T), b = Math.floor(((pts[q + 1] + 0.5 - y) / h + 0.5) * T);
+          const j = i * T * T + b * T + u, g = (pts[q + 1] * G + pts[q]) * 3;
+          e += u < 0 || b < 0 || u >= T || b >= T || !lib.op[j] ? 90 : Math.hypot(lib.lab[j * 3] - s.lab[g], lib.lab[j * 3 + 1] - s.lab[g + 1], lib.lab[j * 3 + 2] - s.lab[g + 2]);
+        }
+        const score = e / n + k * 1.5; // 拡大しすぎると何の絵か分からなくなる
+        if (!win || score < win.score) win = { i, x, y, w, h, rot: 0, flip: 0, score, err: e / n };
+      }
+    }
+    if (!win || win.err > 42) return null;
+    win.clip = r.bits; win.area = r.area; return win;
   }
 
   query(e) {
@@ -403,7 +441,7 @@ export class Engine {
       for (let x = Math.max(0, Math.floor(p.x - R)); x < Math.min(s.gw, p.x + R); x++) {
         const dx = x + 0.5 - p.x, dy = y + 0.5 - p.y;
         let u = Math.floor(((dx * c + dy * sn) / p.w + 0.5) * T); const v = Math.floor(((-dx * sn + dy * c) / p.h + 0.5) * T);
-        if (u < 0 || v < 0 || u >= T || v >= T) continue;
+        if (u < 0 || v < 0 || u >= T || v >= T || (p.clip && !bit(p.clip, y * G + x))) continue;
         if (p.flip) u = T - 1 - u;
         const j = o + v * T + u; if (!lib.op[j]) continue;
         const g = (y * G + x) * 3; cur[g] = lib.lab[j * 3]; cur[g + 1] = lib.lab[j * 3 + 1]; cur[g + 2] = lib.lab[j * 3 + 2];
