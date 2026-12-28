@@ -4,7 +4,7 @@ import { Engine, Library } from './core.js';
 ort.env.wasm.wasmPaths = '/ort/';
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
 
-const MODELS = { det: ['det8.onnx'], enc: ['enc.onnx'], dec: ['dec2.onnx'], clip: ['clip4.onnx.0', 'clip4.onnx.1'] };
+const MODELS = { det: ['det8.onnx'], face: ['face.onnx'], enc: ['enc.onnx'], dec: ['dec2.onnx'], clip: ['clip4.onnx.0', 'clip4.onnx.1'] };
 const TOTAL = 93e6, CACHE = 'whatever-models-3';
 let got = 0, lib = null, engine = null, ready = null;
 const send = (m) => self.postMessage(m);
@@ -34,11 +34,12 @@ async function bytes(key) {
 }
 // 古いスマホでも落ちないよう、「分ける」と「照らし合わせる」のモデルを同時に開かない
 async function session(key) {
-  const drop = key === 'clip' ? ['det', 'enc', 'dec'] : ['clip'];
+  const drop = key === 'clip' ? ['det', 'face', 'enc', 'dec'] : ['clip'];
   for (const k of drop) if (mem[k]) { await mem[k].release(); mem[k] = null; }
   return (mem[key] ??= await ort.InferenceSession.create(await bytes(key), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }));
 }
 const run = {
+  face: async (t) => { const r = await (await session('face')).run({ input: new ort.Tensor('float32', t, [1, 3, 640, 640]) }); return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.data])); },
   det: async (t) => (await (await session('det')).run({ images: new ort.Tensor('float32', t, [1, 3, 640, 640]) })).output.data,
   enc: async (t) => (await (await session('enc')).run({ image: new ort.Tensor('float32', t, [1, 3, 1024, 1024]) })).emb,
   dec: async (emb, p, l, n) => { const r = await (await session('dec')).run({ emb, points: new ort.Tensor('float32', p, [n, 2, 2]), labels: new ort.Tensor('float32', l, [n, 2]) }); return { masks: r.masks.data, iou: r.iou.data }; },
@@ -64,7 +65,7 @@ async function open(remote) {
   const where = new Uint32Array(lib.n * 2); for (let i = 0; i < lib.n; i++) { where[i * 2] = R[i * 8 + 1]; where[i * 2 + 1] = R[i * 8 + 2]; }
   self.postMessage({ type: 'library', base, built: meta.built, where }, [where.buffer]);
 }
-const load = (remote) => (ready ??= (async () => { await open(remote); for (const k of ['det', 'enc', 'dec', 'clip']) for (const f of MODELS[k]) await part(f); send({ type: 'ready' }); })().catch((e) => { ready = null; got = 0; throw e; }));
+const load = (remote) => (ready ??= (async () => { await open(remote); for (const k of ['det', 'face', 'enc', 'dec', 'clip']) for (const f of MODELS[k]) await part(f); send({ type: 'ready' }); })().catch((e) => { ready = null; got = 0; throw e; }));
 
 self.onmessage = async ({ data: m }) => {
   try {

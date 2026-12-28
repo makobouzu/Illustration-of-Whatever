@@ -15,6 +15,7 @@ import sharp from 'sharp';
 import { D, R, T, REC, FLAG, clipInput, conceptScores, topConcepts, resizeRGBA, busyness } from '../public/engine/core.js';
 import { CLASSES, PERSON, GROUP, BACK, PLAIN, LETTER } from '../public/engine/classes.js';
 import { LIST, GROUPS } from '../public/engine/tags.js';
+import { WORDS } from '../public/engine/words.js';
 import { clipRunner, conceptEmb } from './models.mjs';
 
 const SIZE = 288, PACK = 12e6;
@@ -80,7 +81,7 @@ const bias = con.names.map((_, c) => { let d = 0; for (let k = 0; k < D; k++) d 
 const rec = new Uint32Array(n * REC), eb = new Int8Array(n * R), tb = new Uint16Array(n * T * T);
 embs.forEach((e, i) => {
   rec.set(recs[i], i * REC);
-  const c = topConcepts(conceptScores(e, con.emb, con.names.length, bias), 8).map(([j, v]) => j | (Math.round(Math.sqrt(v) * 63) << 10));
+  const c = named(names[i], recs[i][3], topConcepts(conceptScores(e, con.emb, con.names.length, bias), 8), con.names).map(([j, v]) => j | (Math.round(Math.sqrt(v) * 63) << 10));
   for (let j = 0; j < 4; j++) rec[i * REC + 4 + j] = (c[j * 2] | (c[j * 2 + 1] << 16)) >>> 0;
   let z = 0; for (let k = 0; k < D; k++) { e[k] -= mean[k]; z += e[k] * e[k]; } z = Math.sqrt(z) || 1; for (let k = 0; k < D; k++) e[k] /= z;
   tb.set(thumbs[i], i * T * T);
@@ -97,6 +98,14 @@ put('rec.bin', rec); put('emb.bin', eb); put('thumb.bin', tb); put('proj.bin', p
 writeFileSync(`${dst}/names.json`, JSON.stringify(names)); writeFileSync(`${dst}/meta.json`, JSON.stringify({ v: 2, n, packs, built: Date.now() }));
 console.log(`\r${n} 枚を ${dst} にまとめました(画像 ${Math.round(packs.reduce((a, b) => a + b, 0) / 1e6)}MB、${packs.length} 個)          `);
 
+// 素材名に物の名前があれば、AIの判断より優先する。人や集団の絵は、持ち物の名前に引っぱられるので除く
+function named(name, flag, top, vocab) {
+  if (flag & (FLAG.human | FLAG.group)) return top;
+  const hit = Object.keys(WORDS).filter((w) => WORDS[w].test(name)).map((w) => vocab.indexOf(w)).filter((j) => j >= 0).slice(0, 3);
+  if (!hit.length) return top;
+  const v = 0.9 / hit.length, rest = top.filter(([j]) => !hit.includes(j)).map(([j, x]) => [j, x * 0.25]);
+  return [...hit.map((j) => [j, v]), ...rest].slice(0, 8);
+}
 // 札付け。素材名から読み取れるものは確実、名前にないものはAIが絵を見て補う(人と動物だけ)
 function label(names, embs, flags) {
   const b = readFileSync('public/engine/tags.bin'), te = Float32Array.from(new Int8Array(b.buffer, b.byteOffset, b.length), (v) => v / 400), n = names.length, K = LIST.length, out = new Uint32Array(n * 2);
@@ -107,7 +116,7 @@ function label(names, embs, flags) {
   for (let i = 0; i < n; i++) for (const g of GROUPS) {
     const at = LIST.map((t, k) => (t.g === g ? k : -1)).filter((k) => k >= 0), hit = at.filter((k) => LIST[k].re?.test(names[i]));
     if (hit.length) { hit.forEach((k) => set(i, k)); continue; }
-    if (!(flags[i] & FLAG.human) || g === 'mood') continue;
+    if (!(flags[i] & FLAG.human) || g === 'mood' || g === 'part') continue;
     const z = at.map((k) => [(dot[i * K + k] - m[k]) / Math.sqrt(sd[k] || 1), k]).sort((a, b) => b[0] - a[0]);
     if (z[0][0] > 1.1 && z[0][0] - (z[1]?.[0] ?? 0) > 0.35) set(i, z[0][1]);
   }

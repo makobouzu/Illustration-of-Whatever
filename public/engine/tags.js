@@ -6,6 +6,11 @@ export const TAGS = {
     ['a person walking', '歩|散歩|ウォーキング|徘徊'], ['a person running', '走|ランニング|ジョギング|ダッシュ|マラソン'], ['a person crouching or kneeling', 'しゃが|かがむ|ひざまず|土下座|四つん這い'], ['a person jumping', 'ジャンプ|飛び跳ね|飛び上が'], ['a person riding a bicycle or motorcycle', '自転車に|バイクに|スクーターに|に乗る|に乗った|運転'],
   ],
   view: [['a person facing the camera', ''], ['the back of a person seen from behind', '後ろ姿|後姿|後ろ向き|背中|後頭部'], ['the side profile of a person', '横顔|横向き|横から']],
+  frame: [['a full body of a person from head to toe', '全身'], ['the upper body of a person, waist up', '上半身|証明写真'], ['a close-up of a face', '顔のイラスト|の顔|表情|アップ']],
+  part: [
+    ['a person whose face is visible', ''], ['the torso of a person without a head', ''], ['the legs and knees of a person', '(?<!三|一|二)脚のイラスト|膝のイラスト|ひざのイラスト|太もも|ふくらはぎ|足のイラスト'], ['the feet or shoes of a person', '足の裏|足の指|つま先|裸足|素足'],
+    ['a close-up of a hand', '(?<![選歌騎投捕助相運転組拱])手のイラスト|手のひら|指のイラスト|拳のイラスト'], ['an arm of a person', '腕のイラスト|二の腕'],
+  ],
   act: [
     ['a person looking at a smartphone', 'スマートフォン|スマホ|携帯|SNS|自撮り'], ['a person using a computer', 'パソコン|コンピューター|プログラマ|デスクワーク|テレワーク|タイピング|キーボード'], ['a person reading a book', '読書|本を読|読む|読んで|新聞'], ['a person writing or studying', '書く|書いて|勉強|受験|宿題|メモ'],
     ['a person eating food', '食べ|食事|ランチ|朝食|昼食|夕食|外食'], ['a person drinking', '飲む|飲んで|飲み|乾杯|水分補給'], ['a person cooking in a kitchen', '料理をする|料理を作|調理|炒め|シェフ|コック|キッチン'], ['a person sleeping', '寝ている|眠|居眠り|睡眠|昼寝'], ['a person taking a photo with a camera', '写真を撮|撮影|カメラマン'],
@@ -18,8 +23,8 @@ export const TAGS = {
 };
 export const GROUPS = Object.keys(TAGS);
 export const LIST = GROUPS.flatMap((g) => TAGS[g].map(([en, ja]) => ({ g, en, re: ja ? new RegExp(ja) : null })));
-// 組ごとの重さ。姿勢と向きは形に直結するので重く、気分は軽く
-export const WEIGHT = { pose: 0.75, view: 0.55, act: 0.7, mood: 0.2, age: 0.45, wear: 0.4 };
+// 組ごとの重さ。譲る順番は 物 → 動作 → 向き → 色
+export const WEIGHT = { pose: 0.95, view: 0.5, frame: 0.4, part: 0.8, act: 0.85, mood: 0.2, age: 0.5, wear: 0.3 };
 // 一緒に写っている物から分かること。[物の番号, 札の頭の文字列, 倍率]
 export const HINT = [
   [59, 'a person lying', 5], [57, 'a person sitting', 3], [56, 'a person sitting', 2.5], [13, 'a person sitting', 4], [67, 'a person looking at a smartphone', 5], [63, 'a person using a computer', 5], [66, 'a person using a computer', 3], [73, 'a person reading', 4],

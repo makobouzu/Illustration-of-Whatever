@@ -91,7 +91,8 @@ export default function Whatever() {
       if (id !== job.current || !i || !c) return;
       const k = OUT / LONG, to = p.clip ? Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }) : c, g = to.getContext('2d');
       g.save(); g.translate(p.x * k, p.y * k); g.rotate(p.rot); if (p.flip) g.scale(-1, 1);
-      g.drawImage(i, (-p.w / 2) * k, (-p.h / 2) * k, p.w * k, p.h * k); g.restore();
+      const [a, b] = p.cut ?? [0, 1]; // 体の一部だけを使うときは、絵の上下を切る
+      g.drawImage(i, 0, a * i.naturalHeight, i.naturalWidth, (b - a) * i.naturalHeight, (-p.w / 2) * k, (-p.h / 2) * k, p.w * k, p.h * k); g.restore();
       if (p.clip) { g.globalCompositeOperation = 'destination-in'; g.imageSmoothingQuality = 'high'; g.drawImage(stencil(p.clip), 0, 0, c.width, c.height); c.getContext('2d').drawImage(to, 0, 0); }
       setNow(i.src);
       await new Promise((r) => setTimeout(r, p.named ? 140 : 60));
