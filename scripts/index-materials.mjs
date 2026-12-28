@@ -8,18 +8,20 @@
 //   emb.bin        特徴 int8×128、 proj.bin  512→128次元に縮める行列
 //   thumb.bin      12×12の縮図 (RGB555+不透明)
 //   pack-NN.bin    WebP画像をつなげたもの。必要な1枚だけを範囲指定で読む
+//   tag.bin        札 u32×2(姿勢・向き・動作・気分・年代・服)。一覧は public/engine/tags.js
 //   names.json     素材名(確認用。アプリは読まない)
 import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import sharp from 'sharp';
 import { D, R, T, REC, FLAG, clipInput, conceptScores, topConcepts, resizeRGBA, busyness } from '../public/engine/core.js';
 import { CLASSES, PERSON, GROUP, BACK, PLAIN, LETTER } from '../public/engine/classes.js';
+import { LIST, GROUPS } from '../public/engine/tags.js';
 import { clipRunner, conceptEmb } from './models.mjs';
 
 const SIZE = 288, PACK = 12e6;
 const [src = 'materials/irasutoya', dst = 'public/irasutoya'] = process.argv.slice(2);
 if (!existsSync(`${src}/titles.json`)) { console.error(`${src} に titles.json がありません。先に collect を実行してください`); process.exit(1); }
 mkdirSync(dst, { recursive: true });
-for (const f of readdirSync(dst)) if (/^(pack-|img$|meta|emb|thumb|rec|proj|names)/.test(f)) rmSync(`${dst}/${f}`, { recursive: true });
+for (const f of readdirSync(dst)) if (/^(pack-|img$|meta|emb|thumb|rec|proj|tag|names)/.test(f)) rmSync(`${dst}/${f}`, { recursive: true });
 const titles = Object.entries(JSON.parse(readFileSync(`${src}/titles.json`))), clip = await clipRunner(), con = conceptEmb();
 const recs = [], names = [], embs = [], thumbs = [], packs = [], t0 = Date.now();
 let pack = [], size = 0, batch = [], info = [];
@@ -83,6 +85,7 @@ embs.forEach((e, i) => {
   let z = 0; for (let k = 0; k < D; k++) { e[k] -= mean[k]; z += e[k] * e[k]; } z = Math.sqrt(z) || 1; for (let k = 0; k < D; k++) e[k] /= z;
   tb.set(thumbs[i], i * T * T);
 });
+writeFileSync(`${dst}/tag.bin`, Buffer.from(label(names, embs, recs.map((r) => r[3])).buffer));
 const proj = principal(embs);
 embs.forEach((e, i) => {
   const v = new Float32Array(R); let z = 0;
@@ -94,6 +97,22 @@ put('rec.bin', rec); put('emb.bin', eb); put('thumb.bin', tb); put('proj.bin', p
 writeFileSync(`${dst}/names.json`, JSON.stringify(names)); writeFileSync(`${dst}/meta.json`, JSON.stringify({ v: 2, n, packs, built: Date.now() }));
 console.log(`\r${n} 枚を ${dst} にまとめました(画像 ${Math.round(packs.reduce((a, b) => a + b, 0) / 1e6)}MB、${packs.length} 個)          `);
 
+// 札付け。素材名から読み取れるものは確実、名前にないものはAIが絵を見て補う(人と動物だけ)
+function label(names, embs, flags) {
+  const b = readFileSync('public/engine/tags.bin'), te = Float32Array.from(new Int8Array(b.buffer, b.byteOffset, b.length), (v) => v / 400), n = names.length, K = LIST.length, out = new Uint32Array(n * 2);
+  const who = [...names.keys()].filter((i) => flags[i] & FLAG.human), dot = new Float32Array(n * K), m = new Float32Array(K), sd = new Float32Array(K);
+  for (const i of who) for (let k = 0; k < K; k++) { let d = 0; for (let j = 0; j < D; j++) d += embs[i][j] * te[k * D + j]; dot[i * K + k] = d; m[k] += d / who.length; }
+  for (const i of who) for (let k = 0; k < K; k++) sd[k] += (dot[i * K + k] - m[k]) ** 2 / who.length;
+  const set = (i, k) => { out[i * 2 + (k >>> 5)] |= 1 << (k & 31); };
+  for (let i = 0; i < n; i++) for (const g of GROUPS) {
+    const at = LIST.map((t, k) => (t.g === g ? k : -1)).filter((k) => k >= 0), hit = at.filter((k) => LIST[k].re?.test(names[i]));
+    if (hit.length) { hit.forEach((k) => set(i, k)); continue; }
+    if (!(flags[i] & FLAG.human) || g === 'mood') continue;
+    const z = at.map((k) => [(dot[i * K + k] - m[k]) / Math.sqrt(sd[k] || 1), k]).sort((a, b) => b[0] - a[0]);
+    if (z[0][0] > 1.1 && z[0][0] - (z[1]?.[0] ?? 0) > 0.35) set(i, z[0][1]);
+  }
+  return out;
+}
 // 主成分を直交反復で求める(512次元のうち、差がよく出る128方向)
 function principal(rows) {
   const C = new Float64Array(D * D), step = Math.max(1, Math.floor(rows.length / 6000));
