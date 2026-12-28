@@ -411,7 +411,7 @@ export class Engine {
     let sd = 0; for (let c = 0; c < 3; c++) m[c] /= n;
     for (let q = 0; q < pts.length; q += 2) { const g = (pts[q + 1] * G + pts[q]) * 3; sd += (s.lab[g] - m[0]) ** 2 + (s.lab[g + 1] - m[1]) ** 2 + (s.lab[g + 2] - m[2]) ** 2; } sd = Math.sqrt(sd / n);
     // 平らな面ほど、込み入った絵を避ける。小さい面なら柄があっても目立たない
-    const quiet = Math.max(0, 6 - sd * 0.25) * Math.min(1, Math.sqrt(n * st * st / (s.gw * s.gh)) * 5);
+    const quiet = Math.max(0, 11 - sd * 0.45) * Math.min(1, Math.sqrt(n * st * st / (s.gw * s.gh)) * 5);
     const cx = (r.x0 + r.x1 + 1) / 2, cy = (r.y0 + r.y1 + 1) / 2, bad = (i) => (lib.flag[i] & (FLAG.plain | FLAG.group) ? 8 : 0) + (lib.flag[i] & FLAG.human ? 5 : 0) + lib.used[i] * 5 + (lib.flag[i] >>> 6) * quiet;
     const v = new Float32Array(lib.n), w = new Float32Array(lib.n), spot = new Uint8Array(lib.n);
     for (let i = 0; i < lib.n; i++) {
@@ -421,7 +421,7 @@ export class Engine {
       w[i] = b - f;
     }
     // 引き伸ばしすぎると、ぼやけて何の絵か分からなくなる
-    const px = s.L / G, far = (h) => Math.max(0, (h * px) / 288 - 2.5) * 1.6;
+    const px = s.L / G, far = (h) => Math.max(0, (h * px) / 288 - 2) * 3.2;
     let win = null;
     const test = (i, x, y, h) => {
       const wd = h * lib.aspect[i]; let e = 0; const lim = win ? Math.max(0, win.score - far(h) - bad(i)) ** 2 * n : 1e12;

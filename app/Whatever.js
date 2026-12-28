@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TEXT } from './text';
 
-const LONG = 1024, OUT = 1536;
+const LONG = 1024, OUT = 1920;
 const REMOTE = process.env.NEXT_PUBLIC_MATERIALS_URL || ''; // 素材集を別のサーバーに置くときの住所
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
 const Ring = ({ p }) => <svg className="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="37" />{p != null && <circle className="run" cx="40" cy="40" r="37" pathLength="1" strokeDasharray={`${p} 1`} />}</svg>;
@@ -141,22 +141,30 @@ export default function Whatever() {
     const v = video.current, sw = v.videoWidth, sh = v.videoHeight;
     if (!on || !sw) return;
     const a = innerWidth / innerHeight, w = Math.round(a >= 1 ? LONG : LONG * a), h = Math.round(a >= 1 ? LONG / a : LONG);
-    const c = shot.current; c.width = w; c.height = h;
-    const g = c.getContext('2d', { willReadFrequently: true }), k = Math.max(w / sw, h / sh);
-    if (facing === 'user') { g.translate(w, 0); g.scale(-1, 1); }
-    g.drawImage(v, (w - sw * k) / 2, (h - sh * k) / 2, sw * k, sh * k);
-    const px = g.getImageData(0, 0, w, h), o = canvas.current;
-    o.width = Math.round((w * OUT) / LONG); o.height = Math.round((h * OUT) / LONG);
+    const c = shot.current, o = canvas.current; o.width = c.width = Math.round((w * OUT) / LONG); o.height = c.height = Math.round((h * OUT) / LONG);
+    const g = c.getContext('2d'), k = Math.max(c.width / sw, c.height / sh);
+    if (facing === 'user') { g.translate(c.width, 0); g.scale(-1, 1); }
+    g.drawImage(v, (c.width - sw * k) / 2, (c.height - sh * k) / 2, sw * k, sh * k);
+    const tiny = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
+    tiny.imageSmoothingQuality = 'high'; tiny.drawImage(c, 0, 0, w, h);
+    const px = tiny.getImageData(0, 0, w, h);
     job.current++; chain.current = Promise.resolve();
     setThumbs([small(c), null]); setStep(0); setPhoto(false); setMode('work'); closeCamera();
     engine().postMessage({ type: 'run', remote: REMOTE, job: job.current, buf: px.data.buffer, w, h }, [px.data.buffer]);
   };
   const cancel = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); openCamera(facing); };
-  const save = () => canvas.current.toBlob(async (b) => {
-    const f = new File([b], 'illustration-of-whatever.png', { type: 'image/png' });
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  }, 'image/png');
+  // イラストと元の写真を、同じ名前の2枚組で保存する
+  const save = async () => {
+    const d = new Date(), two = (n) => String(n).padStart(2, '0');
+    const name = `illustration-of-whatever-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+    const file = async (c, end, type) => new File([await new Promise((ok) => c.toBlob(ok, type, 0.92))], `${name}${end}`, { type });
+    const files = [await file(canvas.current, '.png', 'image/png'), await file(shot.current, '-photo.jpg', 'image/jpeg')];
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files })) { try { await navigator.share({ files }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    for (const f of files) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      await new Promise((r) => setTimeout(r, 400)); // 続けて出すと2枚目を無視するブラウザがある
+    }
+  };
 
   const p = load != null ? load : mode === 'work' ? step : null;
   const material = lib && lib.base !== '/sample' ? (lang === 'ja' ? 'いらすとや' : 'Irasutoya') : 'OpenMoji';
