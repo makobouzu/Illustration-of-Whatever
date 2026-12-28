@@ -70,6 +70,15 @@ export function clipInput(list) {
 const pop = (v) => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; };
 const bit = (m, i) => (m[i >>> 5] >>> (i & 31)) & 1;
 
+// 点の集まりの長い方向(ラジアン)と、短い方向に対する長さの比
+function axis(at) {
+  let x = 0, y = 0, a = 0, b = 0, c = 0; const n = at.length; if (n < 3) return [0, 1];
+  for (const p of at) { x += p[0]; y += p[1]; } x /= n; y /= n;
+  for (const p of at) { a += (p[0] - x) ** 2; b += (p[1] - y) ** 2; c += (p[0] - x) * (p[1] - y); }
+  const d = Math.hypot(a - b, 2 * c); return [Math.atan2(2 * c, a - b) / 2, Math.sqrt((a + b + d) / Math.max(1e-6, a + b - d))];
+}
+// 手に持つ道具など、どの向きに置かれていてもおかしくない物
+const LOOSE = new Set([25, 34, 35, 36, 37, 38, 42, 43, 44, 46, 65, 67, 73, 76, 79]);
 const BABY = LIST.findIndex((t) => t.en === 'a person holding a baby or a pet');
 const BANDS = [[0, 0.17], [0.42, 0.67], [0.7, 0.95]];
 
@@ -95,6 +104,15 @@ export class Library {
         L += this.lab[j * 3] = table[k]; A += this.lab[j * 3 + 1] = table[k + 1]; B += this.lab[j * 3 + 2] = table[k + 2];
       }
       c = c || 1; this.fill[i] = c / (T * T); this.mean[i * 3] = L / c; this.mean[i * 3 + 1] = A / c; this.mean[i * 3 + 2] = B / c;
+    }
+    // 絵の長い方向(軸)と細長さ。人の絵は、頭の中で肌がどちらに寄っているかで顔の向きを見る
+    this.axis = new Float32Array(n); this.long = new Float32Array(n); this.look = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const at = [], asp = this.aspect[i]; for (let v = 0; v < T; v++) for (let u = 0; u < T; u++) if (this.op[i * T * T + v * T + u]) at.push([((u + 0.5) / T) * asp, (v + 0.5) / T]);
+      [this.axis[i], this.long[i]] = axis(at);
+      let a = 0, na = 0, b = 0, nb = 0;
+      for (let v = 0; v < 5; v++) for (let u = 0; u < T; u++) { const j = i * T * T + v * T + u; if (!this.op[j]) continue; a += u; na++; const L = this.lab[j * 3], A = this.lab[j * 3 + 1], B = this.lab[j * 3 + 2]; if (L > 62 && A > 5 && A < 38 && B > 9 && B < 50) { b += u; nb++; } }
+      this.look[i] = nb > 3 && nb < na * 0.85 ? (b / nb - a / na) / T : 0;
     }
     // 肌の色がある絵か。棒人間やシルエットを、人の置き換えに使わないため
     this.skin = new Uint8Array(n);
@@ -207,7 +225,7 @@ function readFaces(o, S, k) {
       const v = Math.sqrt(Math.max(0, Math.min(1, c[i])) * Math.max(0, Math.min(1, q[i]))); if (v < 0.6) continue;
       const x = i % W, y = (i / W) | 0, w = Math.exp(b[i * 4 + 2]) * st, h = Math.exp(b[i * 4 + 3]) * st, at = (n) => [(p[i * 10 + n * 2] + x) * st, (p[i * 10 + n * 2 + 1] + y) * st];
       const [e1, e2, nose] = [at(0), at(1), at(2)], eyes = Math.hypot(e1[0] - e2[0], e1[1] - e2[1]) || 1;
-      f.push({ v, x: ((x + b[i * 4]) * st) / k, y: ((y + b[i * 4 + 1]) * st) / k, w: w / k, h: h / k, turn: Math.abs(nose[0] - (e1[0] + e2[0]) / 2) / eyes, tilt: Math.abs(e1[1] - e2[1]) / eyes });
+      f.push({ v, x: ((x + b[i * 4]) * st) / k, y: ((y + b[i * 4 + 1]) * st) / k, w: w / k, h: h / k, side: (nose[0] - (e1[0] + e2[0]) / 2) / eyes, turn: Math.abs(nose[0] - (e1[0] + e2[0]) / 2) / eyes, tilt: Math.abs(e1[1] - e2[1]) / eyes });
     }
   }
   f.sort((a, b) => b.v - a.v); const keep = [];
@@ -315,7 +333,7 @@ export class Engine {
     const at = (t) => LIST.findIndex((x) => x.en === t), P = (t) => o.tags[at(t)], put = (t, v) => { const g = LIST[at(t)].g; LIST.forEach((x, k) => { if (x.g === g) o.tags[k] *= 1 - v; }); o.tags[at(t)] += v; };
     const w = o.x1 - o.x0 + 1, h = o.y1 - o.y0 + 1, top = o.y0 < 3, foot = o.y1 > gh - 4, side = o.x0 < 3 || o.x1 > gw - 4;
     const face = this.faces.filter((f) => f.x > o.x0 - 2 && f.x < o.x1 + 2 && f.y > o.y0 - 2 && f.y < o.y1 + 2 && f.w < w * 1.2).sort((a, b) => b.w * b.h - a.w * a.h)[0];
-    o.face = !!face;
+    o.face = !!face; o.look = face && Math.abs(face.side) > 0.18 ? Math.sign(face.side) : 0;
     if (face) {
       put('a person whose face is visible', 0.95);
       put(face.turn > 0.55 ? 'the side profile of a person' : 'a person facing the camera', 0.85);
@@ -641,14 +659,29 @@ export class Engine {
     return n ? e / n : 0;
   }
 
+  // 画面の端で、どれだけ切れているか(端に触れている長さの割合)と、領域の長い方向
+  edges(s, r) {
+    if (r.edge) return r.edge;
+    const at = [], n = { l: 0, r: 0, t: 0, b: 0 }, st = Math.max(1, Math.floor(Math.max(r.x1 - r.x0, r.y1 - r.y0) / 40));
+    for (let y = r.y0; y <= r.y1; y += st) for (let x = r.x0; x <= r.x1; x += st) if (bit(r.bits, y * G + x)) at.push([x, y]);
+    const near = (x, y) => bit(r.bits, y * G + x);
+    for (let y = r.y0; y <= r.y1; y++) { if (r.x0 < 3 && (near(1, y) || near(2, y))) n.l++; if (r.x1 > s.gw - 4 && (near(s.gw - 2, y) || near(s.gw - 3, y))) n.r++; }
+    for (let x = r.x0; x <= r.x1; x++) { if (r.y0 < 3 && (near(x, 1) || near(x, 2))) n.t++; if (r.y1 > s.gh - 4 && (near(x, s.gh - 2) || near(x, s.gh - 3))) n.b++; }
+    const w = r.x1 - r.x0 + 1, h = r.y1 - r.y0 + 1, [a, long] = axis(at);
+    return (r.edge = { l: n.l / h, r: n.r / h, t: n.t / w, b: n.b / w, axis: a, long });
+  }
+
   // 輪郭がいちばん重なる位置・大きさ・傾き・向きを探す
   fit(s, r, i, cut) {
     const lib = this.lib, bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, asp = lib.aspect[i] / (cut ? cut[1] - cut[0] : 1), v0 = cut ? cut[0] : 0, vh = cut ? cut[1] - cut[0] : 1;
     const cx = r.x0 + bw / 2, cy = r.y0 + bh / 2;
     const hc = Math.min(bh, bw / asp), hv = Math.max(bh, bw / asp);
     const cutB = r.y1 > s.gh - 3, cutT = r.y0 < 2, cutL = r.x0 < 2, cutR = r.x1 > s.gw - 3, tilt = r.cls === undefined ? 1 : r.cls < 14 || (r.cls > 55 && r.cls < 63) || r.cls === 68 || r.cls === 72 ? 0 : 0.5;
+    const e = this.edges(s, r), free = (r.cls === undefined || LOOSE.has(r.cls)) && !(lib.flag[i] & (FLAG.letter | FLAG.human | FLAG.group));
+    // 顔が左右のどちらを向いているか分かっていれば、逆を向く置き方は減点する
+    const facing = r.look && Math.abs(lib.look[i]) > 0.03 ? r.look * Math.sign(lib.look[i]) * 0.12 : 0;
     let best = null;
-    const test = (x, y, h, rot, flip) => {
+    const test = (x, y, h, rot, flip, turned = best?.turned) => {
       const w = h * asp, c = Math.cos(rot), sn = Math.sin(rot), o = i * T * T;
       let op = 0, inn = 0, err = 0;
       for (let v = 0; v < T; v++) for (let u = 0; u < T; u++) {
@@ -657,24 +690,37 @@ export class Engine {
         op++;
         const dx = ((u + 0.5) / T - 0.5) * w, dy = ((v + 0.5) / T - 0.5) * h;
         const gx = Math.floor(x + dx * c - dy * sn), gy = Math.floor(y + dx * sn + dy * c);
-        if (gx < 0 || gy < 0 || gx >= s.gw || gy >= s.gh) { if ((gy >= s.gh && cutB) || (gy < 0 && cutT) || (gx < 0 && cutL) || (gx >= s.gw && cutR)) op -= 0.4; continue; }
+        if (gx < 0 || gy < 0 || gx >= s.gw || gy >= s.gh) { if ((gy >= s.gh && cutB) || (gy < 0 && cutT) || (gx < 0 && cutL) || (gx >= s.gw && cutR)) op -= 0.4 + 0.45 * (gy >= s.gh ? e.b : gy < 0 ? e.t : gx < 0 ? e.l : e.r); continue; }
         const g = gy * G + gx; if (!bit(r.bits, g)) continue;
         inn++;
         err += Math.hypot(lib.lab[j * 3] - s.lab[g * 3], lib.lab[j * 3 + 1] - s.lab[g * 3 + 1], lib.lab[j * 3 + 2] - s.lab[g * 3 + 2]);
       }
       const cell = (w * h) / (T * T), I = inn * cell, iou = I / (op * cell + r.area - I + 1e-6);
       err = inn ? err / inn : 100;
-      const v = iou - err * 0.004 - Math.abs(rot) * 0.1;
-      if (!best || v > best.v) best = { cut, v, iou: Math.min(1, iou), err, x, y, w, h, rot, flip };
+      const v = iou - err * 0.004 - (turned ? 0.06 : Math.abs(rot) * 0.1) + (flip ? -facing : facing);
+      if (!best || v > best.v) best = { cut, v, iou: Math.min(1, iou), err, x, y, w, h, rot, flip, turned };
     };
     for (const flip of lib.flag[i] & FLAG.letter ? [0] : [0, 1]) {
-      for (const rot of tilt ? [0, -0.3 * tilt, 0.3 * tilt] : [0]) for (const k of [0, 0.35, 0.8]) test(cx, cy, hc + (hv - hc) * k, rot, flip);
+      for (const rot of tilt ? [0, -0.3 * tilt, 0.3 * tilt] : [0]) for (const k of [0, 0.35, 0.8]) test(cx, cy, hc + (hv - hc) * k, rot, flip, false);
       // 画面の下で切れている人などは、全身の絵を頭の位置に合わせ、下をはみ出させる
-      if (cutB) for (const h of [bw / asp, (bw / asp) * 1.3, bh * 1.4, bh * 2]) test(cx, r.y0 + h / 2, h, 0, flip);
+      // 上や左右で切れている物も同じ。写っている側の端を合わせ、残りを画面の外に出す
+      for (const m of [1.25, 1.6, 2.1]) {
+        const W = bw * m, H = bh * m;
+        if (e.l > 0.35) test(r.x1 + 1 - W / 2, cy, Math.max(W / asp, bh), 0, flip, false);
+        if (e.r > 0.35) test(r.x0 + W / 2, cy, Math.max(W / asp, bh), 0, flip, false);
+        if (e.t > 0.35) test(cx, r.y1 + 1 - H / 2, H, 0, flip, false);
+        if (e.b > 0.35) test(cx, r.y0 + H / 2, H, 0, flip, false);
+      }
+      // 細長い物どうしは、長い方向をそろえて回す
+      if (free && e.long > 1.7 && lib.long[i] > 1.7) {
+        const h = Math.sqrt(r.area / Math.max(0.1, lib.fill[i]) / asp); let a = e.axis - (flip ? -lib.axis[i] : lib.axis[i]); a -= Math.PI * Math.round(a / Math.PI);
+        if (Math.abs(a) > 0.3) for (const q of [a, a - Math.sign(a) * Math.PI]) for (const m of [1, 1.2]) test(cx, cy, h * m, q, flip, true);
+      }
+      if (cutB) for (const h of [bw / asp, (bw / asp) * 1.3, bh * 1.4, bh * 2]) test(cx, r.y0 + h / 2, h, 0, flip, false);
     }
     for (let d = Math.max(bw, bh) * 0.12; d > 1.2; d *= 0.5) {
       const b = best;
-      for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) test(b.x + dx, b.y + dy, b.h, b.rot, b.flip);
+      for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) test(b.x + dx, b.y + dy, b.h, b.rot, b.flip, b.turned);
       for (const m of [0.9, 1.1]) test(best.x, best.y, best.h * m, best.rot, best.flip);
       if (tilt) for (const a of [-0.14, 0.14]) test(best.x, best.y, best.h, best.rot + a, best.flip);
     }
