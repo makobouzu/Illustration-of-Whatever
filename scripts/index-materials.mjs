@@ -1,5 +1,5 @@
 // 素材の下ごしらえ。余白を切り、アプリが読む形にまとめる。
-// 使い方: node scripts/index-materials.mjs <素材フォルダ> <出力先>
+// 使い方: node scripts/index-materials.mjs [素材フォルダ] [出力先]  省略するといらすとや用
 //
 // 出力:
 //   meta.json      枚数、パックの一覧
@@ -16,8 +16,8 @@ import { CLASSES, PERSON, GROUP, BACK, PLAIN, LETTER } from '../public/engine/cl
 import { clipRunner, conceptEmb } from './models.mjs';
 
 const SIZE = 288, PACK = 12e6;
-const [src, dst] = process.argv.slice(2);
-if (!src || !dst || !existsSync(`${src}/titles.json`)) { console.error('素材フォルダに titles.json がありません。先に collect を実行してください'); process.exit(1); }
+const [src = 'materials/irasutoya', dst = 'public/irasutoya'] = process.argv.slice(2);
+if (!existsSync(`${src}/titles.json`)) { console.error(`${src} に titles.json がありません。先に collect を実行してください`); process.exit(1); }
 mkdirSync(dst, { recursive: true });
 for (const f of readdirSync(dst)) if (/^(pack-|img$|meta|emb|thumb|rec|proj|names)/.test(f)) rmSync(`${dst}/${f}`, { recursive: true });
 const titles = Object.entries(JSON.parse(readFileSync(`${src}/titles.json`))), clip = await clipRunner(), con = conceptEmb();
