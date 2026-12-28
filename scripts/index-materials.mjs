@@ -11,7 +11,7 @@
 //   names.json     素材名(確認用。アプリは読まない)
 import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import sharp from 'sharp';
-import { D, R, T, REC, FLAG, clipInput, conceptScores, topConcepts, resizeRGBA } from '../public/engine/core.js';
+import { D, R, T, REC, FLAG, clipInput, conceptScores, topConcepts, resizeRGBA, busyness } from '../public/engine/core.js';
 import { CLASSES, PERSON, GROUP, BACK, PLAIN, LETTER } from '../public/engine/classes.js';
 import { clipRunner, conceptEmb } from './models.mjs';
 
@@ -45,7 +45,7 @@ async function flush() {
   const e = await clip(clipInput(batch), batch.length);
   info.forEach((it, k) => {
     if (size + it.img.length > PACK) closePack();
-    recs.push([it.w | (it.h << 16), size, it.img.length | (packs.length << 20), tags(it.ja, it.en)]);
+    recs.push([it.w | (it.h << 16), size, it.img.length | (packs.length << 20), (tags(it.ja, it.en) | (it.busy << 6)) >>> 0]);
     pack.push(it.img); size += it.img.length; names.push(it.ja ?? it.en); thumbs.push(it.thumb); embs.push(Float32Array.from(e.subarray(k * D, (k + 1) * D)));
   });
   batch = []; info = [];
@@ -65,7 +65,7 @@ for (const [id, t] of titles) {
     for (let y = 0; y < h; y++) sq.set(small.subarray(y * w * 4, (y + 1) * w * 4), ((y + oy) * s + ox) * 4);
     const th = resizeRGBA(data, f.width, f.height, T, T), v = new Uint16Array(T * T);
     for (let i = 0; i < T * T; i++) if (th[i * 4 + 3] > 110) v[i] = ((th[i * 4] >> 3) << 11) | ((th[i * 4 + 1] >> 3) << 6) | ((th[i * 4 + 2] >> 3) << 1) | 1;
-    batch.push(sq); info.push({ img, w: f.width, h: f.height, ja: t.ja, en: t.en, thumb: v });
+    batch.push(sq); info.push({ busy: busyness(data, f.width, f.height), img, w: f.width, h: f.height, ja: t.ja, en: t.en, thumb: v });
     if (batch.length === 16) await flush();
   } catch (e) { console.warn(`\n${id} を飛ばしました: ${e.message}`); }
 }

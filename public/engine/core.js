@@ -46,6 +46,13 @@ export function rgb2lab(r, g, b, out, o) {
 
 const CM = [0.48145466, 0.4578275, 0.40821073], CS = [0.26862954, 0.26130258, 0.27577711];
 
+// 絵の込み入り具合を4段階で出す。0は無地に近く、3は文字や柄で埋まっている
+export function busyness(d, w, h) {
+  let e = 0, n = 0; const y = (i) => d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11, st = 4;
+  for (let v = 0; v + st < h; v += 2) for (let u = 0; u + st < w; u += 2) { const i = (v * w + u) * 4, a = i + st * 4, b = i + st * w * 4; if (d[i + 3] < 200 || d[a + 3] < 200 || d[b + 3] < 200) continue; const l = y(i); if (Math.abs(l - y(a)) + Math.abs(l - y(b)) > 34) e++; n++; }
+  const q = n ? e / n : 1; return q < 0.05 ? 0 : q < 0.12 ? 1 : q < 0.22 ? 2 : 3;
+}
+
 // 正方形のRGBA(白地に重ねる)をCLIPの入力に変える
 export function clipInput(list) {
   const S = 224, t = new Float32Array(list.length * 3 * S * S);
@@ -83,6 +90,14 @@ export class Library {
         L += this.lab[j * 3] = table[k]; A += this.lab[j * 3 + 1] = table[k + 1]; B += this.lab[j * 3 + 2] = table[k + 2];
       }
       c = c || 1; this.fill[i] = c / (T * T); this.mean[i * 3] = L / c; this.mean[i * 3 + 1] = A / c; this.mean[i * 3 + 2] = B / c;
+    }
+    // 絵の一部だけを使えるように、4×4に分けた各部分の平均の色と、色のばらつきを持つ
+    this.patch = new Int8Array(n * 16 * 3); this.rough = new Uint8Array(n * 16);
+    for (let i = 0; i < n; i++) for (let k = 0; k < 16; k++) {
+      let c = 0, L = 0, A = 0, B = 0, q2 = 0;
+      for (let v = 0; v < 3; v++) for (let u = 0; u < 3; u++) { const j = i * T * T + ((k >> 2) * 3 + v) * T + (k & 3) * 3 + u; if (!this.op[j]) continue; c++; const l = this.lab[j * 3], a = this.lab[j * 3 + 1], b = this.lab[j * 3 + 2]; L += l; A += a; B += b; q2 += l * l + a * a + b * b; }
+      const o = i * 16 + k; if (c < 9) { this.rough[o] = 255; continue; }
+      L /= 9; A /= 9; B /= 9; this.patch[o * 3] = L; this.patch[o * 3 + 1] = A; this.patch[o * 3 + 2] = B; this.rough[o] = Math.min(200, Math.sqrt(Math.max(0, q2 / 9 - L * L - A * A - B * B)));
     }
     const wide = (i) => this.aspect[i] > 0.6 && this.fill[i] > 0.93, all = [...this.flag.keys()];
     this.back = all.filter((i) => this.flag[i] & FLAG.back && wide(i));
@@ -171,8 +186,7 @@ export class Engine {
     else { const used = new Uint8Array(this.lib.n); for (const p of this.ground(scene, 2, 2.2, 0.5, used)) put(p, 0); for (const p of this.ground(scene, 1.4, 3, 0, used)) put(p, 1); }
 
     // 壁や床などの面は、その形に切り抜いたイラストの一部で埋める
-    surfaces.sort((a, b) => b.area - a.area);
-    for (const r of surfaces) { const p = this.cover(scene, r); if (p) put(p, 1); }
+    for (const r of this.fields(scene, surfaces, objects)) { const p = this.cover(scene, r); if (p) put(p, 1); }
 
     // 3. 大きいものから順に、1つの物を1枚の絵に置き換える
     all.forEach((r, i) => { r.e = embs[i + 1]; });
@@ -234,8 +248,11 @@ export class Engine {
       const q = det.slice(b, b + 16), { masks } = await this.run.dec(emb, Float32Array.from(q.flatMap((f) => f.b.map((v) => v * k))), Float32Array.from(q.flatMap(() => [2, 3])), q.length);
       q.forEach((f, j) => { const g = read(masks, j * 4 * G * G); if (g.area > total * 0.0008) objects.push({ ...g, cls: f.c, p: f.p }); });
     }
+    // 画面いっぱいのテーブルやベッドは、色と質感が大事なので、物ではなく面として扱う
+    const wide = objects.filter((o) => [13, 57, 59, 60].includes(o.cls) && o.area > total * 0.2 && (o.x0 < 2) + (o.y0 < 2) + (o.x1 > s.gw - 3) + (o.y1 > s.gh - 3) >= 2);
+    wide.forEach((o) => objects.splice(objects.indexOf(o), 1));
     // 粗い順に点を打ち、もう形の分かった所は飛ばす。時間の大半をここで使うため
-    const N = 14, step = S / N, found = [], walls = [], BT = 8, all = [];
+    const N = 14, step = S / N, found = [], walls = wide.map((o) => ({ ...o, cls: undefined, q: 2 })), BT = 8, all = [];
     const inside = new Uint8Array(G * G), mark = (f) => { for (let i = 0; i < G * G; i++) if (bit(f.bits, i)) inside[i] = 1; };
     objects.forEach(mark);
     for (let y = step / 2, v = 0; y < rh; y += step, v++) for (let x = step / 2, u = 0; x < rw; x += step, u++) all.push([x, y, u % 4 === 1 && v % 4 === 1 ? 0 : u % 2 && v % 2 ? 1 : 2]);
@@ -249,7 +266,7 @@ export class Engine {
       for (let j = 0; j < q.length; j++) for (let c = 1; c < 4; c++) {
         if (iou[j * 4 + c] < 0.85) continue;
         const f = read(masks, (j * 4 + c) * G * G), bw = f.x1 - f.x0 + 1, bh = f.y1 - f.y0 + 1;
-        if (f.area < total * 0.006 || f.st < 0.85) continue;
+        if (f.area < total * 0.004 || f.st < 0.85) continue;
         if (f.area > total * 0.45) { if (f.area < total * 0.92) mark(f); walls.push({ ...f, q: iou[j * 4 + c] * f.st }); continue; }
         if (f.area / (bw * bh) < 0.3 || Math.max(bw / bh, bh / bw) > 6) { if (f.area > total * 0.03) walls.push({ ...f, q: iou[j * 4 + c] * f.st * 0.95 }); continue; }
         // 縁に広く接する面は、壁や床なので背景に任せる
@@ -264,7 +281,7 @@ export class Engine {
     const parts = [];
     // 1つの物の部品まで別の絵にすると、何か分からなくなる。物の中のかたまりは使わない
     for (const f of found) {
-      if (parts.length >= 28) break;
+      if (parts.length >= 36) break;
       if (objects.some((o) => { const n = over(f, o); return n > f.area * 0.4 || n > o.area * 0.6; })) continue;
       if (parts.every((g) => over(f, g) < 0.35 * Math.min(f.area, g.area))) parts.push(f);
     }
@@ -295,28 +312,84 @@ export class Engine {
     return win.err < 45 ? win : null;
   }
 
+  // 物のない所を、色のまとまりごとに余さず分ける。関係のない背景が隙間から覗かないようにするため
+  fields(s, surfaces, objects) {
+    const N = G * G, own = new Int16Array(N).fill(-1), total = s.gw * s.gh, out = [];
+    surfaces.sort((a, b) => b.area - a.area).forEach((f, k) => { for (let i = 0; i < N; i++) if (bit(f.bits, i)) own[i] = k; });
+    const hide = new Uint8Array(N); for (const o of objects) for (let i = 0; i < N; i++) if (bit(o.bits, i)) hide[i] = 1;
+    for (let k = -1; k < surfaces.length; k++) {
+      const at = []; const m = [0, 0, 0]; let v = 0;
+      for (let y = 0; y < s.gh; y++) for (let x = 0; x < s.gw; x++) { const i = y * G + x; if (own[i] === k && !hide[i]) { at.push(i); for (let c = 0; c < 3; c++) m[c] += s.lab[i * 3 + c]; } }
+      if (at.length < 12) continue;
+      for (let c = 0; c < 3; c++) m[c] /= at.length;
+      for (const i of at) for (let c = 0; c < 3; c++) v += (s.lab[i * 3 + c] - m[c]) ** 2;
+      // ほぼ一色の面はそのまま1枚で。模様や影のある面は、さらに色で分ける
+      if (k >= 0 && Math.sqrt(v / at.length) < 13) { out.push(surfaces[k]); continue; }
+      const K = Math.min(7, 2 + Math.round(at.length / total * 10)), cen = [];
+      for (let c = 0; c < K; c++) { const i = at[Math.floor(((c + 0.5) / K) * at.length)]; cen.push([s.lab[i * 3], s.lab[i * 3 + 1], s.lab[i * 3 + 2], i % G, (i / G) | 0]); }
+      const lab = new Int8Array(N).fill(-1), W = 0.02;
+      for (let t = 0; t < 8; t++) {
+        const sum = cen.map(() => [0, 0, 0, 0, 0, 0]);
+        for (const i of at) {
+          let b = 0, bd = 1e9; const x = i % G, y = (i / G) | 0;
+          for (let c = 0; c < K; c++) { const q = cen[c], d = (s.lab[i * 3] - q[0]) ** 2 * 0.7 + (s.lab[i * 3 + 1] - q[1]) ** 2 + (s.lab[i * 3 + 2] - q[2]) ** 2 + W * ((x - q[3]) ** 2 + (y - q[4]) ** 2); if (d < bd) { bd = d; b = c; } }
+          lab[i] = b; const q = sum[b]; q[0] += s.lab[i * 3]; q[1] += s.lab[i * 3 + 1]; q[2] += s.lab[i * 3 + 2]; q[3] += x; q[4] += y; q[5]++;
+        }
+        sum.forEach((q, c) => { if (q[5]) cen[c] = q.slice(0, 5).map((v) => v / q[5]); });
+      }
+      // 細かいごみをならす
+      for (let t = 0; t < 3; t++) { const old = lab.slice(); for (const i of at) { const n = new Uint8Array(K); let b = old[i]; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = (i % G) + dx, y = ((i / G) | 0) + dy; if (x < 0 || y < 0 || x >= s.gw || y >= s.gh) continue; const l = old[y * G + x]; if (l >= 0 && ++n[l] > n[b]) b = l; } lab[i] = b; } }
+      const seen = new Uint8Array(N);
+      for (const i0 of at) {
+        if (seen[i0]) continue;
+        const l = lab[i0], st = [i0], bits = new Uint32Array(WORDS); seen[i0] = 1; let area = 0, x0 = G, y0 = G, x1 = -1, y1 = -1;
+        while (st.length) { const i = st.pop(), x = i % G, y = (i / G) | 0; bits[i >>> 5] |= 1 << (i & 31); area++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = x + a, w = y + b, j = w * G + u; if (u >= 0 && w >= 0 && u < s.gw && w < s.gh && !seen[j] && lab[j] === l) { seen[j] = 1; st.push(j); } } }
+        if (area > total * 0.0016) out.push({ bits, area, x0, y0, x1, y1 });
+      }
+      // 小さな残りが抜けないよう、もとの面全体も1枚敷いておく
+      if (k >= 0) out.push({ ...surfaces[k], area: surfaces[k].area + total });
+      else { const bits = new Uint32Array(WORDS); let x0 = G, y0 = G, x1 = -1, y1 = -1; for (const i of at) { bits[i >>> 5] |= 1 << (i & 31); const x = i % G, y = (i / G) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } out.push({ bits, area: total * 2, n: at.length, x0, y0, x1, y1 }); }
+    }
+    return out.sort((a, b) => b.area - a.area).slice(0, 60);
+  }
+
   cover(s, r) {
-    const lib = this.lib, bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, st = Math.max(2, Math.round(Math.sqrt(r.area / 260))), pts = [], m = [0, 0, 0];
+    const lib = this.lib, bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, st = Math.max(1, Math.round(Math.sqrt(Math.min(r.area, bw * bh) / 300))), pts = [], m = [0, 0, 0];
     for (let y = r.y0; y <= r.y1; y += st) for (let x = r.x0; x <= r.x1; x += st) { const g = y * G + x; if (!bit(r.bits, g)) continue; pts.push(x, y); for (let c = 0; c < 3; c++) m[c] += s.lab[g * 3 + c]; }
     const n = pts.length / 2; if (!n) return null;
-    for (let c = 0; c < 3; c++) m[c] /= n;
-    const v = new Float32Array(lib.n);
-    for (let i = 0; i < lib.n; i++) v[i] = -Math.hypot(lib.mean[i * 3] - m[0], (lib.mean[i * 3 + 1] - m[1]) * 1.3, (lib.mean[i * 3 + 2] - m[2]) * 1.3) + lib.fill[i] * 20 - (lib.flag[i] & (FLAG.plain | FLAG.group) ? 60 : 0) - (lib.flag[i] & FLAG.human ? 25 : 0) - lib.used[i] * 20;
-    let win = null;
-    for (const i of topk(v, 90)) for (const k of [1, 1.4, 2, 3]) {
-      const a = lib.aspect[i], h = Math.max(bh, bw / a) * k * 1.02, w = h * a;
-      for (const ox of k > 1 ? [-1, 0, 1] : [0]) for (const oy of k > 1 ? [-1, 0, 1] : [0]) {
-        const x = (r.x0 + r.x1 + 1) / 2 + (ox * (w - bw)) / 3, y = (r.y0 + r.y1 + 1) / 2 + (oy * (h - bh)) / 3; let e = 0;
-        for (let q = 0; q < pts.length; q += 2) {
-          const u = Math.floor(((pts[q] + 0.5 - x) / w + 0.5) * T), b = Math.floor(((pts[q + 1] + 0.5 - y) / h + 0.5) * T);
-          const j = i * T * T + b * T + u, g = (pts[q + 1] * G + pts[q]) * 3;
-          e += u < 0 || b < 0 || u >= T || b >= T || !lib.op[j] ? 90 : Math.hypot(lib.lab[j * 3] - s.lab[g], lib.lab[j * 3 + 1] - s.lab[g + 1], lib.lab[j * 3 + 2] - s.lab[g + 2]);
-        }
-        const score = e / n + k * 1.5; // 拡大しすぎると何の絵か分からなくなる
-        if (!win || score < win.score) win = { i, x, y, w, h, rot: 0, flip: 0, score, err: e / n };
-      }
+    let sd = 0; for (let c = 0; c < 3; c++) m[c] /= n;
+    for (let q = 0; q < pts.length; q += 2) { const g = (pts[q + 1] * G + pts[q]) * 3; sd += (s.lab[g] - m[0]) ** 2 + (s.lab[g + 1] - m[1]) ** 2 + (s.lab[g + 2] - m[2]) ** 2; } sd = Math.sqrt(sd / n);
+    // 平らな面ほど、込み入った絵を避ける。小さい面なら柄があっても目立たない
+    const quiet = Math.max(0, 6 - sd * 0.25) * Math.min(1, Math.sqrt(n * st * st / (s.gw * s.gh)) * 5);
+    const cx = (r.x0 + r.x1 + 1) / 2, cy = (r.y0 + r.y1 + 1) / 2, bad = (i) => (lib.flag[i] & (FLAG.plain | FLAG.group) ? 8 : 0) + (lib.flag[i] & FLAG.human ? 5 : 0) + lib.used[i] * 5 + (lib.flag[i] >>> 6) * quiet;
+    const v = new Float32Array(lib.n), w = new Float32Array(lib.n), spot = new Uint8Array(lib.n);
+    for (let i = 0; i < lib.n; i++) {
+      const f = bad(i);
+      v[i] = -Math.hypot(lib.mean[i * 3] - m[0], (lib.mean[i * 3 + 1] - m[1]) * 1.4, (lib.mean[i * 3 + 2] - m[2]) * 1.4) + lib.fill[i] * 24 - f;
+      let b = -1e9; for (let k = 0; k < 16; k++) { const o = i * 16 + k; if (lib.rough[o] === 255) continue; const d = -Math.hypot(lib.patch[o * 3] - m[0], (lib.patch[o * 3 + 1] - m[1]) * 1.4, (lib.patch[o * 3 + 2] - m[2]) * 1.4) - Math.max(0, lib.rough[o] - sd) * 0.5; if (d > b) { b = d; spot[i] = k; } }
+      w[i] = b - f;
     }
-    if (!win || win.err > 42) return null;
+    // 引き伸ばしすぎると、ぼやけて何の絵か分からなくなる
+    const px = s.L / G, far = (h) => Math.max(0, (h * px) / 288 - 2.5) * 1.6;
+    let win = null;
+    const test = (i, x, y, h) => {
+      const wd = h * lib.aspect[i]; let e = 0; const lim = win ? Math.max(0, win.score - far(h) - bad(i)) ** 2 * n : 1e12;
+      for (let q = 0; q < pts.length; q += 2) {
+        const a = Math.floor(((pts[q] + 0.5 - x) / wd + 0.5) * T), b = Math.floor(((pts[q + 1] + 0.5 - y) / h + 0.5) * T), j = i * T * T + b * T + a, g = (pts[q + 1] * G + pts[q]) * 3;
+        e += a < 0 || b < 0 || a >= T || b >= T || !lib.op[j] ? 4900 : (lib.lab[j * 3] - s.lab[g]) ** 2 + 1.7 * ((lib.lab[j * 3 + 1] - s.lab[g + 1]) ** 2 + (lib.lab[j * 3 + 2] - s.lab[g + 2]) ** 2);
+        if (e > lim) return;
+      }
+      e = Math.sqrt(e / n); const score = e + far(h) + bad(i); if (!win || score < win.score) win = { i, x, y, w: wd, h, rot: 0, flip: 0, score, err: e };
+    };
+    for (const i of topk(v, 80)) for (const k of [1.02, 1.4, 2]) {
+      const a = lib.aspect[i], h = Math.max(bh, bw / a) * k;
+      for (const ox of k > 1.1 ? [-1, 0, 1] : [0]) for (const oy of k > 1.1 ? [-1, 0, 1] : [0]) test(i, cx + (ox * (h * a - bw)) / 3, cy + (oy * (h - bh)) / 3, h);
+    }
+    for (const i of topk(w, 120)) {
+      const a = lib.aspect[i], u = ((spot[i] & 3) + 0.5) / 4 - 0.5, t = ((spot[i] >> 2) + 0.5) / 4 - 0.5;
+      for (const k of [4, 2.6, 1.7]) { const h = Math.max(bh, bw / a) * k; test(i, cx - u * h * a, cy - t * h, h); }
+    }
+    if (!win || win.err > 75) return null;
     win.clip = r.bits; win.area = r.area; return win;
   }
 
@@ -345,20 +418,22 @@ export class Engine {
       // 何か分かった物：同じ種類の素材に絞り、その中で様子と形が近いものを選ぶ
       const like = lib.like(r.cls);
       for (let i = 0; i < n; i++) sem[i] = like[i] * 1.2 + this.sim(q, i) * (r.cls === 0 ? 1.8 : 1.1);
-      top = topk(sem, 70);
+      top = topk(sem, 160);
     } else {
       // 分からない物：意味と見た目の両方から候補を出す。照明がUFOになるのはここ
       const cs = conceptScores(r.e, lib.conceptEmb, lib.nc, lib.conceptMeanP).map(Math.sqrt), look = this.looks(s, r);
       for (let i = 0; i < n; i++) { let c = 0; for (let j = 4; j < 8; j++) { const w = lib.rec[i * REC + j]; c += cs[w & 1023] * ((w >>> 10) & 63) + cs[(w >>> 16) & 1023] * (w >>> 26); } const f = lib.flag[i]; sem[i] = this.sim(q, i) * 1.3 + (0.5 / 63) * c - (f & FLAG.plain ? 1 : 0) - (f & (FLAG.human | FLAG.group) ? 0.35 : 0); look[i] += sem[i] * 0.6; }
-      top = [...new Set([...topk(look, 60), ...topk(sem, 60)])];
+      top = [...new Set([...topk(look, 130), ...topk(sem, 60)])];
     }
     let win = null;
     for (const i of top) {
       const f = this.fit(s, r, i);
-      const score = sem[i] + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.006 : 0.014) - Math.min(4, lib.used[i]) * 0.06;
+      const score = sem[i] + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) - Math.min(4, lib.used[i]) * (known ? 0.1 : 0.4);
       if (!win || score > win.score) win = { ...f, i, score, sem: sem[i] };
     }
-    if (!win || win.iou < (known ? 0.2 : 0.5)) return null;
+    // 形の合う絵がないかたまりは、面と同じように、絵の一部を形どおりに切り抜いて使う
+    if (win && !known && (win.iou < 0.52 || win.err > 26)) { const c = this.cover(s, r); if (c && (win.iou < 0.52 || c.err < win.err * 0.8)) return c; if (win.iou < 0.45) return null; }
+    if (!win || win.iou < 0.2) return null;
     win.named = true; win.area = r.area; win.concept = -1; win.cls = r.cls;
     return win;
   }
@@ -403,7 +478,7 @@ export class Engine {
     const lib = this.lib, bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, asp = lib.aspect[i];
     const cx = r.x0 + bw / 2, cy = r.y0 + bh / 2;
     const hc = Math.min(bh, bw / asp), hv = Math.max(bh, bw / asp);
-    const cutB = r.y1 > s.gh - 3, cutT = r.y0 < 2, cutL = r.x0 < 2, cutR = r.x1 > s.gw - 3, tilt = r.cls === undefined ? 1 : r.cls === 0 ? 0 : 0.5;
+    const cutB = r.y1 > s.gh - 3, cutT = r.y0 < 2, cutL = r.x0 < 2, cutR = r.x1 > s.gw - 3, tilt = r.cls === undefined ? 1 : r.cls < 14 || (r.cls > 55 && r.cls < 63) || r.cls === 68 || r.cls === 72 ? 0 : 0.5;
     let best = null;
     const test = (x, y, h, rot, flip) => {
       const w = h * asp, c = Math.cos(rot), sn = Math.sin(rot), o = i * T * T;
