@@ -5,7 +5,7 @@ import { TEXT } from './text';
 const LONG = 1024, OUT = 1536;
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
 const FLIP = 'M5 10a7.4 7.4 0 0 1 13.4-2M19 14a7.4 7.4 0 0 1-13.4 2M19.2 3.8v4.6h-4.6M4.8 20.2v-4.6h4.6';
-const BACK = 'M14.5 4.5l-7.5 7.5 7.5 7.5', SAVE = 'M12 15V3.5M8 7l4-4 4 4M8 9.5H5.5v11h13v-11H16', SHUT = 'M7 7l10 10M17 7L7 17';
+const SAVE = 'M12 15V3.5M8 7l4-4 4 4M8 9.5H5.5v11h13v-11H16', SHUT = 'M7 7l10 10M17 7L7 17';
 
 export default function Whatever() {
   const [lang, setLang] = useState('en');
@@ -15,8 +15,9 @@ export default function Whatever() {
   const [step, setStep] = useState(0);
   const [facing, setFacing] = useState('environment');
   const [on, setOn] = useState(false);
+  const [many, setMany] = useState(false); // カメラが2つ以上ある端末だけ、切り替えを出す
   const [about, setAbout] = useState(false);
-  const [lib, setLib] = useState(null); // { base, icon }
+  const [lib, setLib] = useState(null); // { base }
   const [now, setNow] = useState(null); // いま置いた1枚
   const video = useRef(null), shot = useRef(null), canvas = useRef(null), stream = useRef(null), worker = useRef(null), shut = useRef(null), info = useRef(null);
   const job = useRef(0), items = useRef([]), base = useRef('/sample'), chain = useRef(Promise.resolve()), images = useRef(new Map()), ask = useRef(0);
@@ -34,11 +35,11 @@ export default function Whatever() {
     const w = new Worker('/engine/worker.js', { type: 'module' });
     w.onmessage = ({ data: m }) => {
       if (m.job !== undefined && m.job !== job.current) return;
-      if (m.type === 'library') { items.current = m.items; base.current = m.base; setLib({ base: m.base, icon: m.icon }); }
+      if (m.type === 'library') { items.current = m.items; base.current = m.base; setLib({ base: m.base }); }
       else if (m.type === 'load') setLoad(m.p);
       else if (m.type === 'ready') setLoad(null);
-      else if (m.type === 'scan') setStep((m.done / m.total) * 0.5);
-      else if (m.type === 'progress') setStep(0.5 + (m.done / m.total) * 0.5);
+      else if (m.type === 'scan') setStep((m.done / m.total) * 0.6);
+      else if (m.type === 'progress') setStep(0.6 + (m.done / m.total) * 0.4);
       else if (m.type === 'piece') add(m.piece, m.job);
       else if (m.type === 'done') chain.current = chain.current.then(() => { if (m.job === job.current) finish(); });
       else if (m.type === 'error') broke();
@@ -58,7 +59,7 @@ export default function Whatever() {
       g.save(); g.translate(p.x * k, p.y * k); g.rotate(p.rot); if (p.flip) g.scale(-1, 1);
       g.drawImage(i, (-p.w / 2) * k, (-p.h / 2) * k, p.w * k, p.h * k); g.restore();
       setNow(f);
-      await new Promise((r) => setTimeout(r, p.named ? 40 : 12));
+      await new Promise((r) => setTimeout(r, p.named ? 140 : 60));
     });
   };
   // 完成した絵に写真は残さない。隙間は白い紙にする
@@ -76,6 +77,7 @@ export default function Whatever() {
       if (id !== ask.current) { s.getTracks().forEach((k) => k.stop()); return; }
       stream.current = s; setFacing(face);
       const v = video.current; v.srcObject = s; await v.play().catch(() => {}); setOn(true);
+      navigator.mediaDevices.enumerateDevices().then((d) => setMany(d.filter((k) => k.kind === 'videoinput').length > 1)).catch(() => {});
       engine().postMessage({ type: 'load' });
     } catch { if (id === ask.current) setError('denied'); }
   };
@@ -117,7 +119,6 @@ export default function Whatever() {
   }, 'image/png');
 
   const p = load != null ? load : mode === 'work' ? step : null;
-  const face = mode === 'work' ? now ?? lib?.icon : lib?.icon;
   const material = lib?.base === '/irasutoya' ? (lang === 'ja' ? 'いらすとや' : 'Irasutoya') : 'OpenMoji';
 
   return (
@@ -134,12 +135,12 @@ export default function Whatever() {
       {error && <div className="message" role="alert"><p>{t[error]}</p><button onClick={() => openCamera(facing)}>{t.retry}</button></div>}
 
       <nav inert={about}>
-        {mode === 'live' ? <i /> : <button className="round" aria-label={mode === 'work' ? t.stop : t.back} onClick={mode === 'work' ? cancel : () => openCamera(facing)}><Icon d={mode === 'work' ? SHUT : BACK} /></button>}
+        {mode === 'live' ? <i /> : <button className="round" aria-label={mode === 'work' ? t.stop : t.back} onClick={mode === 'work' ? cancel : () => openCamera(facing)}><Icon d={SHUT} /></button>}
         <button id="shutter" aria-label={mode === 'done' ? t.save : t.shoot} disabled={mode === 'work' || !!error || (mode === 'live' && !on)} onClick={mode === 'done' ? save : shoot}>
           <svg className="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="37" />{p != null && <circle className="run" cx="40" cy="40" r="37" pathLength="1" strokeDasharray={`${p} 1`} />}</svg>
-          {mode === 'done' ? <Icon d={SAVE} /> : face && <img src={`${lib.base}/img/${face}.webp`} alt="" />}
+          {mode === 'done' ? <Icon d={SAVE} /> : mode === 'live' ? <b /> : now && <img src={`${lib.base}/img/${now}.webp`} alt="" />}
         </button>
-        {mode === 'live' ? <button className="round" aria-label={t.flip} onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}><Icon d={FLIP} /></button> : <i />}
+        {mode === 'live' && many ? <button className="round" aria-label={t.flip} onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}><Icon d={FLIP} /></button> : <i />}
       </nav>
       <p className="hidden" role="status">{p != null ? `${Math.round(p * 10) * 10}%` : ''}</p>
 
