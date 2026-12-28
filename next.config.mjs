@@ -12,7 +12,7 @@ export default {
     return [
       { source: '/:path*', headers },
       { source: '/models/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
-      { source: '/:set(sample|irasutoya)/img/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=604800' }] },
+      { source: '/:set(sample|irasutoya)/:file(.*\\.bin)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
     ];
   },
 };

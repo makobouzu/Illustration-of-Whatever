@@ -1,11 +1,14 @@
 // なにを見ても、いちばん近いイラストを返すための処理。DOMに依存しないので、
 // ブラウザ(worker.js)と素材の下ごしらえ(scripts/index-materials.mjs)で共用する。
 
-import { CLASSES, PERSON, GROUP, BACK, PLAIN, LETTER, WORN } from './classes.js';
+import { WORN } from './classes.js';
 
 export const G = 256; // 領域と見比べに使う格子の長辺
 export const T = 12; // 素材の縮図の一辺
-export const D = 512; // 特徴の次元
+export const D = 512; // CLIPの特徴の次元
+export const R = 128; // 素材と比べるときに縮めた次元
+export const REC = 8; // 素材1件の情報(u32×8)。形は scripts/index-materials.mjs を参照
+export const FLAG = { plain: 1, group: 2, human: 4, back: 8, letter: 16, solo: 32 };
 const WORDS = (G * G) / 32;
 
 export function resizeRGBA(src, sw, sh, dw, dh) {
@@ -60,60 +63,56 @@ const pop = (v) => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>>
 const bit = (m, i) => (m[i >>> 5] >>> (i & 31)) & 1;
 
 export class Library {
-  constructor(meta, emb, thumb, conceptEmb, photoMean, classEmb) {
-    this.items = meta.items; this.n = meta.items.length;
-    this.photoMean = photoMean; this.emb = emb; this.scale = 0.3 / 127;
-    this.conceptEmb = conceptEmb; this.nc = conceptEmb.length / D;
-    this.conceptMeanP = new Float32Array(this.nc);
+  constructor({ rec, emb, thumb, proj, conceptEmb, classEmb, photoMean }) {
+    const n = (this.n = rec.length / REC);
+    this.rec = rec; this.emb = emb; this.proj = proj; this.photoMean = photoMean; this.scale = 0.45 / 127;
+    this.conceptEmb = conceptEmb; this.nc = conceptEmb.length / D; this.conceptMeanP = new Float32Array(this.nc);
     for (let c = 0; c < this.nc; c++) for (let k = 0; k < D; k++) this.conceptMeanP[c] += photoMean[k] * conceptEmb[c * D + k];
-    const n = this.n;
-    this.lab = new Float32Array(n * T * T * 3); this.op = new Uint8Array(n * T * T);
-    this.mean = new Float32Array(n * 3); this.fill = new Float32Array(n); this.aspect = new Float32Array(n);
-    this.used = new Uint16Array(n);
+    this.classEmb = classEmb; this.cls = new Map();
+    this.lab = new Int8Array(n * T * T * 3); this.op = new Uint8Array(n * T * T);
+    this.mean = new Float32Array(n * 3); this.fill = new Float32Array(n); this.aspect = new Float32Array(n); this.used = new Uint16Array(n); this.flag = new Uint8Array(n);
+    // 縮図の色は32768通りしかないので、先に表を作っておく
+    const table = new Int8Array(32768 * 3), q = [0, 0, 0];
+    for (let v = 0; v < 32768; v++) { rgb2lab(((v >> 10) & 31) * 8.226, ((v >> 5) & 31) * 8.226, (v & 31) * 8.226, q, 0); for (let c = 0; c < 3; c++) table[v * 3 + c] = Math.round(q[c]); }
     for (let i = 0; i < n; i++) {
-      this.aspect[i] = meta.items[i].w / meta.items[i].h;
+      this.aspect[i] = (rec[i * REC] & 65535) / (rec[i * REC] >>> 16); this.flag[i] = rec[i * REC + 3] & 255;
       let c = 0, L = 0, A = 0, B = 0;
-      for (let j = 0; j < T * T; j++) {
-        const v = thumb[i * T * T + j];
-        if (!(v & 1)) continue;
-        const o = (i * T * T + j) * 3;
-        rgb2lab(((v >> 11) & 31) * 8.226, ((v >> 6) & 31) * 8.226, ((v >> 1) & 31) * 8.226, this.lab, o);
-        this.op[i * T * T + j] = 1; c++;
-        L += this.lab[o]; A += this.lab[o + 1]; B += this.lab[o + 2];
+      for (let j = i * T * T; j < (i + 1) * T * T; j++) {
+        const v = thumb[j]; if (!(v & 1)) continue;
+        const k = (v >> 1) * 3; this.op[j] = 1; c++;
+        L += this.lab[j * 3] = table[k]; A += this.lab[j * 3 + 1] = table[k + 1]; B += this.lab[j * 3 + 2] = table[k + 2];
       }
-      c = c || 1; this.fill[i] = c / (T * T);
-      this.mean[i * 3] = L / c; this.mean[i * 3 + 1] = A / c; this.mean[i * 3 + 2] = B / c;
+      c = c || 1; this.fill[i] = c / (T * T); this.mean[i * 3] = L / c; this.mean[i * 3 + 1] = A / c; this.mean[i * 3 + 2] = B / c;
     }
-    this.classEmb = classEmb;
-    this.name = meta.items.map((x) => x.ja ?? '');
-    this.plain = this.name.map((x) => PLAIN.test(x)); this.group = this.name.map((x) => GROUP.test(x)); this.human = this.name.map((x) => PERSON.test(x));
-    this.letter = this.name.map((x) => LETTER.test(x));
-    const wide = (i) => this.aspect[i] > 0.6 && this.fill[i] > 0.93;
-    this.back = [...this.name.keys()].filter((i) => BACK.test(this.name[i]) && wide(i));
+    const wide = (i) => this.aspect[i] > 0.6 && this.fill[i] > 0.93, all = [...this.flag.keys()];
+    this.back = all.filter((i) => this.flag[i] & FLAG.back && wide(i));
     // 背景素材がなければ、人の写っていない四角い絵で代わりをする
-    if (this.back.length < 5) this.back = [...this.name.keys()].filter((i) => this.fill[i] > 0.985 && wide(i) && !this.human[i] && !this.group[i] && !/人|遭難/.test(this.name[i]));
-    this.cls = new Map();
+    if (this.back.length < 5) this.back = all.filter((i) => this.fill[i] > 0.985 && wide(i) && !(this.flag[i] & (FLAG.human | FLAG.group | FLAG.solo)));
+  }
+
+  // 512次元の特徴を、素材と比べられる128次元にする
+  reduce(e, from, center) {
+    const v = new Float32Array(R); let z = 0;
+    for (let r = 0; r < R; r++) { let d = 0; for (let k = 0; k < D; k++) d += (e[from + k] - (center ? center[k] : 0)) * this.proj[r * D + k]; v[r] = d; z += d * d; }
+    z = Math.sqrt(z) || 1; for (let r = 0; r < R; r++) v[r] /= z; return v;
+  }
+
+  // その種類(椅子、犬、人…)らしさを全素材について出す。素材名に書いてあれば確実、なければ絵の特徴で判断する
+  like(k) {
+    if (this.cls.has(k)) return this.cls.get(k);
+    const v = new Float32Array(this.n), q = this.reduce(this.classEmb, k * D); let m = 0, d2 = 0;
+    for (let i = 0; i < this.n; i++) { let d = 0; for (let j = 0; j < R; j++) d += this.emb[i * R + j] * q[j]; v[i] = d * this.scale; m += v[i]; d2 += v[i] ** 2; }
+    m /= this.n; const sd = Math.sqrt(d2 / this.n - m * m) || 1;
+    for (let i = 0; i < this.n; i++) {
+      let x = Math.max(-1, Math.min(1, (v[i] - m) / sd / 3)) * 0.6; const w = this.rec[i * REC + 3], f = this.flag[i];
+      if (((w >>> 8) & 255) === k) x += ((w >>> 24) & 15) / 10; else if (((w >>> 16) & 255) === k) x += (w >>> 28) / 10;
+      if (k === 0) x += f & FLAG.group ? -0.5 : f & FLAG.human ? 0.45 : 0;
+      if (f & FLAG.plain) x -= 0.8;
+      v[i] = x;
+    }
+    this.cls.set(k, v); return v;
   }
 }
-
-// その種類(椅子、犬、人…)らしさを全素材について出す。素材名に書いてあれば確実、なければ絵の特徴で判断する
-Library.prototype.like = function (k) {
-  if (this.cls.has(k)) return this.cls.get(k);
-  const v = new Float32Array(this.n), re = CLASSES[k][1] ? new RegExp(CLASSES[k][1]) : null, en = CLASSES[k][0];
-  let m = 0, d2 = 0;
-  for (let i = 0; i < this.n; i++) { let d = 0; for (let j = 0; j < D; j++) d += this.emb[i * D + j] * this.classEmb[k * D + j]; v[i] = d * this.scale; m += v[i]; d2 += v[i] ** 2; }
-  m /= this.n; const sd = Math.sqrt(d2 / this.n - m * m) || 1;
-  for (let i = 0; i < this.n; i++) {
-    let x = Math.max(-1, Math.min(1, (v[i] - m) / sd / 3)) * 0.6; const t = this.name[i], e = this.items[i].en ?? '';
-    // 「椅子のイラスト」のように、その物だけを描いた素材を優先する
-    if (re && re.test(t)) x += /人|女性|男性|子供|男の子|女の子|キャラクター/.test(t) ? 0.25 : t.length < 14 ? 0.8 : 0.6;
-    else if (e && e.split(/[ :,]+/).includes(en)) x += 0.7;
-    if (k === 0) x += this.group[i] ? -0.5 : this.human[i] ? 0.45 : 0;
-    if (this.plain[i]) x -= 0.8;
-    v[i] = x;
-  }
-  this.cls.set(k, v); return v;
-};
 
 // 画像の特徴を「ことば」の分布に変える。写真とイラストの画風の差をここで吸収する
 export function conceptScores(e, conceptEmb, nc, bias) {
@@ -234,23 +233,30 @@ export class Engine {
       const q = det.slice(b, b + 16), { masks } = await this.run.dec(emb, Float32Array.from(q.flatMap((f) => f.b.map((v) => v * k))), Float32Array.from(q.flatMap(() => [2, 3])), q.length);
       q.forEach((f, j) => { const g = read(masks, j * 4 * G * G); if (g.area > total * 0.0008) objects.push({ ...g, cls: f.c, p: f.p }); });
     }
-    const N = 14, pts = [], step = S / N, found = [], walls = [], BT = 16;
-    const inside = new Uint8Array(G * G); for (const o of objects) for (let i = 0; i < G * G; i++) if (bit(o.bits, i)) inside[i] = 1;
-    for (let y = step / 2; y < rh; y += step) for (let x = step / 2; x < rw; x += step) if (!inside[((y / 4) | 0) * G + ((x / 4) | 0)]) pts.push([x, y]);
-    for (let b = 0; b < pts.length; b += BT) {
-      const q = pts.slice(b, b + BT), { masks, iou } = await this.run.dec(emb, Float32Array.from(q.flatMap(([x, y]) => [x, y, 0, 0])), Float32Array.from(q.flatMap(() => [1, -1])), q.length);
+    // 粗い順に点を打ち、もう形の分かった所は飛ばす。時間の大半をここで使うため
+    const N = 14, step = S / N, found = [], walls = [], BT = 8, all = [];
+    const inside = new Uint8Array(G * G), mark = (f) => { for (let i = 0; i < G * G; i++) if (bit(f.bits, i)) inside[i] = 1; };
+    objects.forEach(mark);
+    for (let y = step / 2, v = 0; y < rh; y += step, v++) for (let x = step / 2, u = 0; x < rw; x += step, u++) all.push([x, y, u % 4 === 1 && v % 4 === 1 ? 0 : u % 2 && v % 2 ? 1 : 2]);
+    all.sort((a, b) => a[2] - b[2]);
+    for (let at = 0, used = 0; at < all.length && used < 72; ) {
+      const q = [];
+      while (at < all.length && q.length < BT) { const p = all[at++]; if (!inside[((p[1] / 4) | 0) * G + ((p[0] / 4) | 0)]) q.push(p); }
+      if (!q.length) break;
+      used += q.length;
+      const { masks, iou } = await this.run.dec(emb, Float32Array.from(q.flatMap(([x, y]) => [x, y, 0, 0])), Float32Array.from(q.flatMap(() => [1, -1])), q.length);
       for (let j = 0; j < q.length; j++) for (let c = 1; c < 4; c++) {
         if (iou[j * 4 + c] < 0.85) continue;
         const f = read(masks, (j * 4 + c) * G * G), bw = f.x1 - f.x0 + 1, bh = f.y1 - f.y0 + 1;
         if (f.area < total * 0.006 || f.st < 0.85) continue;
-        if (f.area > total * 0.45) { if (f.area < total * 0.92) walls.push({ ...f, q: iou[j * 4 + c] * f.st }); continue; }
+        if (f.area > total * 0.45) { if (f.area < total * 0.92) mark(f); walls.push({ ...f, q: iou[j * 4 + c] * f.st }); continue; }
         if (f.area / (bw * bh) < 0.3 || Math.max(bw / bh, bh / bw) > 6) { if (f.area > total * 0.03) walls.push({ ...f, q: iou[j * 4 + c] * f.st * 0.95 }); continue; }
         // 縁に広く接する面は、壁や床なので背景に任せる
         const sides = (f.x0 < 2) + (f.y0 < 2) + (f.x1 > s.gw - 3) + (f.y1 > s.gh - 3);
-        if ((sides >= 2 && f.area > total * 0.04) || (sides >= 1 && f.area > total * 0.2)) { walls.push({ ...f, q: iou[j * 4 + c] * f.st }); continue; }
-        found.push({ ...f, q: iou[j * 4 + c] * f.st * (1 + Math.min(0.1, f.area / total)) });
+        if ((sides >= 2 && f.area > total * 0.04) || (sides >= 1 && f.area > total * 0.2)) { mark(f); walls.push({ ...f, q: iou[j * 4 + c] * f.st }); continue; }
+        mark(f); found.push({ ...f, q: iou[j * 4 + c] * f.st * (1 + Math.min(0.1, f.area / total)) });
       }
-      on({ type: 'scan', done: Math.min(b + BT, pts.length), total: pts.length });
+      on({ type: 'scan', done: at, total: all.length });
     }
     found.sort((a, b) => b.q - a.q);
     const over = (a, b) => { let n = 0; for (let i = 0; i < WORDS; i++) n += pop(a.bits[i] & b.bits[i]); return n; };
@@ -294,7 +300,7 @@ export class Engine {
     const n = pts.length / 2; if (!n) return null;
     for (let c = 0; c < 3; c++) m[c] /= n;
     const v = new Float32Array(lib.n);
-    for (let i = 0; i < lib.n; i++) v[i] = -Math.hypot(lib.mean[i * 3] - m[0], (lib.mean[i * 3 + 1] - m[1]) * 1.3, (lib.mean[i * 3 + 2] - m[2]) * 1.3) + lib.fill[i] * 20 - (lib.plain[i] || lib.group[i] ? 60 : 0) - (lib.human[i] ? 25 : 0) - lib.used[i] * 20;
+    for (let i = 0; i < lib.n; i++) v[i] = -Math.hypot(lib.mean[i * 3] - m[0], (lib.mean[i * 3 + 1] - m[1]) * 1.3, (lib.mean[i * 3 + 2] - m[2]) * 1.3) + lib.fill[i] * 20 - (lib.flag[i] & (FLAG.plain | FLAG.group) ? 60 : 0) - (lib.flag[i] & FLAG.human ? 25 : 0) - lib.used[i] * 20;
     let win = null;
     for (const i of topk(v, 90)) for (const k of [1, 1.4, 2, 3]) {
       const a = lib.aspect[i], h = Math.max(bh, bw / a) * k * 1.02, w = h * a;
@@ -313,12 +319,8 @@ export class Engine {
     win.clip = r.bits; win.area = r.area; return win;
   }
 
-  query(e) {
-    const q = new Float32Array(D); let z = 0;
-    for (let k = 0; k < D; k++) { q[k] = e[k] - this.lib.photoMean[k]; z += q[k] * q[k]; }
-    z = Math.sqrt(z); for (let k = 0; k < D; k++) q[k] /= z; return q;
-  }
-  sim(q, i) { let d = 0; const o = i * D, E = this.lib.emb; for (let k = 0; k < D; k++) d += q[k] * E[o + k]; return d * this.lib.scale; }
+  query(e) { return this.lib.reduce(e, 0, this.lib.photoMean); }
+  sim(q, i) { let d = 0; const o = i * R, E = this.lib.emb; for (let k = 0; k < R; k++) d += q[k] * E[o + k]; return d * this.lib.scale; }
 
   crop(s, r) {
     const S = 224, out = new Uint8ClampedArray(S * S * 4), k = s.L / G;
@@ -346,7 +348,7 @@ export class Engine {
     } else {
       // 分からない物：意味と見た目の両方から候補を出す。照明がUFOになるのはここ
       const cs = conceptScores(r.e, lib.conceptEmb, lib.nc, lib.conceptMeanP).map(Math.sqrt), look = this.looks(s, r);
-      for (let i = 0; i < n; i++) { let c = 0; for (const [j, v] of lib.items[i].c) c += cs[j] * Math.sqrt(v); sem[i] = this.sim(q, i) * 1.3 + 0.5 * c - (lib.plain[i] ? 1 : 0) - (lib.human[i] || lib.group[i] ? 0.35 : 0); look[i] += sem[i] * 0.6; }
+      for (let i = 0; i < n; i++) { let c = 0; for (let j = 4; j < 8; j++) { const w = lib.rec[i * REC + j]; c += cs[w & 1023] * ((w >>> 10) & 63) + cs[(w >>> 16) & 1023] * (w >>> 26); } const f = lib.flag[i]; sem[i] = this.sim(q, i) * 1.3 + (0.5 / 63) * c - (f & FLAG.plain ? 1 : 0) - (f & (FLAG.human | FLAG.group) ? 0.35 : 0); look[i] += sem[i] * 0.6; }
       top = [...new Set([...topk(look, 60), ...topk(sem, 60)])];
     }
     let win = null;
@@ -421,7 +423,7 @@ export class Engine {
       const v = iou - err * 0.004 - Math.abs(rot) * 0.1;
       if (!best || v > best.v) best = { v, iou: Math.min(1, iou), err, x, y, w, h, rot, flip };
     };
-    for (const flip of lib.letter[i] ? [0] : [0, 1]) {
+    for (const flip of lib.flag[i] & FLAG.letter ? [0] : [0, 1]) {
       for (const rot of tilt ? [0, -0.3 * tilt, 0.3 * tilt] : [0]) for (const k of [0, 0.35, 0.8]) test(cx, cy, hc + (hv - hc) * k, rot, flip);
       // 画面の下で切れている人などは、全身の絵を頭の位置に合わせ、下をはみ出させる
       if (cutB) for (const h of [bw / asp, (bw / asp) * 1.3, bh * 1.4, bh * 2]) test(cx, r.y0 + h / 2, h, 0, flip);

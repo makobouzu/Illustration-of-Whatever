@@ -1,11 +1,11 @@
 import * as ort from '/ort/ort.wasm.min.mjs';
-import { Engine, Library, D } from './core.js';
+import { Engine, Library } from './core.js';
 
 ort.env.wasm.wasmPaths = '/ort/';
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
 
-const MODELS = { det: ['det.onnx'], enc: ['enc.onnx'], dec: ['dec2.onnx'], clip: ['clip.onnx.0', 'clip.onnx.1', 'clip.onnx.2', 'clip.onnx.3'] };
-const TOTAL = 150.8e6, CACHE = 'whatever-models-2';
+const MODELS = { det: ['det8.onnx'], enc: ['enc.onnx'], dec: ['dec2.onnx'], clip: ['clip4.onnx.0', 'clip4.onnx.1'] };
+const TOTAL = 93e6, CACHE = 'whatever-models-3';
 let got = 0, lib = null, engine = null, ready = null;
 const send = (m) => self.postMessage(m);
 
@@ -47,23 +47,28 @@ const run = {
 
 caches.keys().then((ks) => ks.filter((k) => k.startsWith('whatever-models') && k !== CACHE).forEach((k) => caches.delete(k))).catch(() => {});
 
-async function open() {
-  let base = '/irasutoya', meta = null;
-  try { const r = await fetch(`${base}/meta.json`); if (r.ok) meta = await r.json(); } catch {}
-  if (!meta) { base = '/sample'; meta = await (await get(`${base}/meta.json`)).json(); }
-  const [emb, th, con, pm, cls] = await Promise.all([
-    get(`${base}/emb.bin`).then((r) => r.arrayBuffer()), get(`${base}/thumb.bin`).then((r) => r.arrayBuffer()),
-    get('/engine/concepts.bin').then((r) => r.arrayBuffer()), get('/engine/photo-mean.json').then((r) => r.json()), get('/engine/classes.bin').then((r) => r.arrayBuffer()),
-  ]);
-  lib = new Library(meta, new Int8Array(emb), new Uint16Array(th), Float32Array.from(new Int8Array(con), (v) => v / 400), Float32Array.from(pm), Float32Array.from(new Int8Array(cls), (v) => v / 400));
+// 素材の置き場所。大きな素材集は別のサーバー(R2など)に置き、その住所を渡す
+async function open(remote) {
+  let base = null, meta = null;
+  for (const b of [remote, '/irasutoya', '/sample']) {
+    if (!b) continue;
+    try { const r = await fetch(`${b}/meta.json`); const m = r.ok && (await r.json()); if (m?.v === 2) { base = b; meta = m; break; } } catch {}
+  }
+  if (!meta) throw new Error('materials');
+  const q = `?${meta.built}`, bin = (u) => get(u).then((r) => r.arrayBuffer());
+  const [rec, emb, thumb, proj, con, cls, pm] = await Promise.all([bin(`${base}/rec.bin${q}`), bin(`${base}/emb.bin${q}`), bin(`${base}/thumb.bin${q}`), bin(`${base}/proj.bin${q}`), bin('/engine/concepts.bin'), bin('/engine/classes.bin'), get('/engine/photo-mean.json').then((r) => r.json())]);
+  const f = (b) => Float32Array.from(new Int8Array(b), (v) => v / 400);
+  const R = new Uint32Array(rec);
+  lib = new Library({ rec: R, emb: new Int8Array(emb), thumb: new Uint16Array(thumb), proj: new Float32Array(proj), conceptEmb: f(con), classEmb: f(cls), photoMean: Float32Array.from(pm) });
   engine = new Engine(run, lib);
-  send({ type: 'library', base, items: meta.items.map(({ f, ja, en }) => ({ f, ja, en })) });
+  const where = new Uint32Array(lib.n * 2); for (let i = 0; i < lib.n; i++) { where[i * 2] = R[i * 8 + 1]; where[i * 2 + 1] = R[i * 8 + 2]; }
+  self.postMessage({ type: 'library', base, built: meta.built, where }, [where.buffer]);
 }
-const load = () => (ready ??= (async () => { await open(); for (const k of ['det', 'enc', 'dec', 'clip']) for (const f of MODELS[k]) await part(f); send({ type: 'ready' }); })().catch((e) => { ready = null; got = 0; throw e; }));
+const load = (remote) => (ready ??= (async () => { await open(remote); for (const k of ['det', 'enc', 'dec', 'clip']) for (const f of MODELS[k]) await part(f); send({ type: 'ready' }); })().catch((e) => { ready = null; got = 0; throw e; }));
 
 self.onmessage = async ({ data: m }) => {
   try {
-    if (m.type === 'load') await load();
-    if (m.type === 'run') { await load(); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send({ ...e, job: m.job })); }
+    if (m.type === 'load') await load(m.remote);
+    if (m.type === 'run') { await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send({ ...e, job: m.job })); }
   } catch (e) { send({ type: 'error', job: m.job, message: String(e?.message ?? e) }); }
 };

@@ -1,58 +1,118 @@
-// 素材の下ごしらえ。余白を切り、特徴・縮図・素材名を1組のファイルにまとめる。
+// 素材の下ごしらえ。余白を切り、アプリが読む形にまとめる。
 // 使い方: node scripts/index-materials.mjs <素材フォルダ> <出力先>
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+//
+// 出力:
+//   meta.json      枚数、パックの一覧
+//   rec.bin        1件32バイト(u32×8): [幅|高さ<<16] [パック内の位置] [長さ|パック番号<<20]
+//                  [印 | 種類1<<8 | 種類2<<16 | 点1<<24 | 点2<<28] [ことば(10bit)と強さ(6bit)×8]
+//   emb.bin        特徴 int8×128、 proj.bin  512→128次元に縮める行列
+//   thumb.bin      12×12の縮図 (RGB555+不透明)
+//   pack-NN.bin    WebP画像をつなげたもの。必要な1枚だけを範囲指定で読む
+//   names.json     素材名(確認用。アプリは読まない)
+import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import sharp from 'sharp';
-import { D, T, clipInput, conceptScores, topConcepts, resizeRGBA } from '../public/engine/core.js';
+import { D, R, T, REC, FLAG, clipInput, conceptScores, topConcepts, resizeRGBA } from '../public/engine/core.js';
+import { CLASSES, PERSON, GROUP, BACK, PLAIN, LETTER } from '../public/engine/classes.js';
 import { clipRunner, conceptEmb } from './models.mjs';
 
+const SIZE = 288, PACK = 12e6;
 const [src, dst] = process.argv.slice(2);
 if (!src || !dst || !existsSync(`${src}/titles.json`)) { console.error('素材フォルダに titles.json がありません。先に collect を実行してください'); process.exit(1); }
-mkdirSync(`${dst}/img`, { recursive: true });
-const titles = JSON.parse(readFileSync(`${src}/titles.json`)), clip = await clipRunner(), con = conceptEmb();
-const items = [], embs = [], thumbs = [];
-let batch = [], info = [];
+mkdirSync(dst, { recursive: true });
+for (const f of readdirSync(dst)) if (/^(pack-|img$|meta|emb|thumb|rec|proj|names)/.test(f)) rmSync(`${dst}/${f}`, { recursive: true });
+const titles = Object.entries(JSON.parse(readFileSync(`${src}/titles.json`))), clip = await clipRunner(), con = conceptEmb();
+const recs = [], names = [], embs = [], thumbs = [], packs = [], t0 = Date.now();
+let pack = [], size = 0, batch = [], info = [];
+const closePack = () => { if (size) { writeFileSync(`${dst}/pack-${String(packs.length).padStart(2, '0')}.bin`, Buffer.concat(pack)); packs.push(size); pack = []; size = 0; } };
+const res = CLASSES.map(([, w]) => (w ? new RegExp(w) : null));
+
+function tags(ja, en) {
+  let f = 0; const t = ja ?? '';
+  if (PLAIN.test(t)) f |= FLAG.plain; if (GROUP.test(t)) f |= FLAG.group; if (PERSON.test(t)) f |= FLAG.human;
+  if (BACK.test(t)) f |= FLAG.back; if (LETTER.test(t)) f |= FLAG.letter; if (/人|遭難/.test(t)) f |= FLAG.solo;
+  const hit = [];
+  res.forEach((r, k) => {
+    // 「椅子のイラスト」のように、その物だけを描いた素材を優先する
+    if (r?.test(t)) hit.push([k, /人|女性|男性|子供|男の子|女の子|キャラクター/.test(t) ? 3 : t.length < 14 ? 8 : 6]);
+    else if (en && en.split(/[ :,]+/).includes(CLASSES[k][0])) hit.push([k, 7]);
+  });
+  hit.sort((a, b) => b[1] - a[1]);
+  const [a, b] = [hit[0] ?? [255, 0], hit[1] ?? [255, 0]];
+  return (f | (a[0] << 8) | (b[0] << 16) | (a[1] << 24) | (b[1] << 28)) >>> 0;
+}
 async function flush() {
   if (!batch.length) return;
   const e = await clip(clipInput(batch), batch.length);
-  info.forEach((it, k) => { items.push(it.item); thumbs.push(it.thumb); embs.push(Float32Array.from(e.subarray(k * D, (k + 1) * D))); });
+  info.forEach((it, k) => {
+    if (size + it.img.length > PACK) closePack();
+    recs.push([it.w | (it.h << 16), size, it.img.length | (packs.length << 20), tags(it.ja, it.en)]);
+    pack.push(it.img); size += it.img.length; names.push(it.ja ?? it.en); thumbs.push(it.thumb); embs.push(Float32Array.from(e.subarray(k * D, (k + 1) * D)));
+  });
   batch = []; info = [];
-  process.stdout.write(`\r${items.length} 枚`);
+  if (recs.length % 160 < 16) process.stdout.write(`\r${recs.length} / ${titles.length} 枚  残り約 ${Math.ceil((((Date.now() - t0) / recs.length) * (titles.length - recs.length)) / 60000)} 分   `);
 }
-for (const [id, t] of Object.entries(titles)) {
+for (const [id, t] of titles) {
   try {
     let im = sharp(`${src}/${id}.png`).ensureAlpha();
-    try { im = sharp(await im.trim({ background: '#00000000', threshold: 8 }).png().toBuffer()); } catch {}
-    const { data, info: f } = await im.ensureAlpha().resize(320, 320, { fit: 'inside', withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true });
+    try { im = sharp(await im.trim({ background: '#00000000', threshold: 8 }).png({ compressionLevel: 1 }).toBuffer()); } catch {}
+    const { data, info: f } = await im.ensureAlpha().resize(SIZE, SIZE, { fit: 'inside', withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true });
     if (f.width < 16 || f.height < 16) continue;
-    // 白い不透明の下地を持つ素材は、縁からつながる白だけを抜く
     cutPaper(data, f.width, f.height);
-    await sharp(data, { raw: { width: f.width, height: f.height, channels: 4 } }).webp({ quality: 82 }).toFile(`${dst}/img/${id}.webp`);
+    const raw = { raw: { width: f.width, height: f.height, channels: 4 } };
     const s = 224, k = (s * 0.9) / Math.max(f.width, f.height), w = Math.max(1, Math.round(f.width * k)), h = Math.max(1, Math.round(f.height * k));
-    const small = await sharp(data, { raw: { width: f.width, height: f.height, channels: 4 } }).resize(w, h, { fit: 'fill' }).raw().toBuffer();
+    const [img, small] = await Promise.all([sharp(data, raw).webp({ quality: 74, alphaQuality: 80 }).toBuffer(), sharp(data, raw).resize(w, h, { fit: 'fill' }).raw().toBuffer()]);
     const sq = new Uint8ClampedArray(s * s * 4), ox = (s - w) >> 1, oy = (s - h) >> 1;
     for (let y = 0; y < h; y++) sq.set(small.subarray(y * w * 4, (y + 1) * w * 4), ((y + oy) * s + ox) * 4);
     const th = resizeRGBA(data, f.width, f.height, T, T), v = new Uint16Array(T * T);
     for (let i = 0; i < T * T; i++) if (th[i * 4 + 3] > 110) v[i] = ((th[i * 4] >> 3) << 11) | ((th[i * 4 + 1] >> 3) << 6) | ((th[i * 4 + 2] >> 3) << 1) | 1;
-    batch.push(sq); info.push({ item: { f: id, ja: t.ja, en: t.en, w: f.width, h: f.height }, thumb: v });
+    batch.push(sq); info.push({ img, w: f.width, h: f.height, ja: t.ja, en: t.en, thumb: v });
     if (batch.length === 16) await flush();
   } catch (e) { console.warn(`\n${id} を飛ばしました: ${e.message}`); }
 }
-await flush();
-const n = items.length;
+await flush(); closePack();
+const n = recs.length;
 if (!n) { console.error('使える素材がありませんでした'); process.exit(1); }
+
 const mean = new Float32Array(D); for (const e of embs) for (let k = 0; k < D; k++) mean[k] += e[k] / n;
 const bias = con.names.map((_, c) => { let d = 0; for (let k = 0; k < D; k++) d += mean[k] * con.emb[c * D + k]; return d; });
-const eb = new Int8Array(n * D), tb = new Uint16Array(n * T * T);
+const rec = new Uint32Array(n * REC), eb = new Int8Array(n * R), tb = new Uint16Array(n * T * T);
 embs.forEach((e, i) => {
-  items[i].c = topConcepts(conceptScores(e, con.emb, con.names.length, bias), 8).map(([j, v]) => [j, Math.round(v * 1000) / 1000]);
-  let z = 0; for (let k = 0; k < D; k++) z += (e[k] - mean[k]) ** 2; z = Math.sqrt(z);
-  for (let k = 0; k < D; k++) eb[i * D + k] = Math.max(-127, Math.min(127, Math.round(((e[k] - mean[k]) / z / 0.3) * 127)));
+  rec.set(recs[i], i * REC);
+  const c = topConcepts(conceptScores(e, con.emb, con.names.length, bias), 8).map(([j, v]) => j | (Math.round(Math.sqrt(v) * 63) << 10));
+  for (let j = 0; j < 4; j++) rec[i * REC + 4 + j] = (c[j * 2] | (c[j * 2 + 1] << 16)) >>> 0;
+  let z = 0; for (let k = 0; k < D; k++) { e[k] -= mean[k]; z += e[k] * e[k]; } z = Math.sqrt(z) || 1; for (let k = 0; k < D; k++) e[k] /= z;
   tb.set(thumbs[i], i * T * T);
 });
-writeFileSync(`${dst}/emb.bin`, eb); writeFileSync(`${dst}/thumb.bin`, Buffer.from(tb.buffer));
-writeFileSync(`${dst}/meta.json`, JSON.stringify({ items }));
-console.log(`\r${n} 枚を ${dst} にまとめました`);
+const proj = principal(embs);
+embs.forEach((e, i) => {
+  const v = new Float32Array(R); let z = 0;
+  for (let r = 0; r < R; r++) { let d = 0; for (let k = 0; k < D; k++) d += e[k] * proj[r * D + k]; v[r] = d; z += d * d; }
+  z = Math.sqrt(z) || 1; for (let r = 0; r < R; r++) eb[i * R + r] = Math.max(-127, Math.min(127, Math.round((v[r] / z / 0.45) * 127)));
+});
+const put = (f, a) => writeFileSync(`${dst}/${f}`, Buffer.from(a.buffer, a.byteOffset, a.byteLength));
+put('rec.bin', rec); put('emb.bin', eb); put('thumb.bin', tb); put('proj.bin', proj);
+writeFileSync(`${dst}/names.json`, JSON.stringify(names)); writeFileSync(`${dst}/meta.json`, JSON.stringify({ v: 2, n, packs, built: Date.now() }));
+console.log(`\r${n} 枚を ${dst} にまとめました(画像 ${Math.round(packs.reduce((a, b) => a + b, 0) / 1e6)}MB、${packs.length} 個)          `);
 
+// 主成分を直交反復で求める(512次元のうち、差がよく出る128方向)
+function principal(rows) {
+  const C = new Float64Array(D * D), step = Math.max(1, Math.floor(rows.length / 6000));
+  for (let i = 0; i < rows.length; i += step) { const e = rows[i]; for (let a = 0; a < D; a++) { const x = e[a]; for (let b = a; b < D; b++) C[a * D + b] += x * e[b]; } }
+  for (let a = 0; a < D; a++) for (let b = 0; b < a; b++) C[a * D + b] = C[b * D + a];
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
+  let Q = Float64Array.from({ length: R * D }, rnd);
+  for (let it = 0; it < 24; it++) {
+    const Z = new Float64Array(R * D);
+    for (let r = 0; r < R; r++) for (let a = 0; a < D; a++) { const x = Q[r * D + a]; for (let b = 0; b < D; b++) Z[r * D + b] += x * C[a * D + b]; }
+    for (let r = 0; r < R; r++) {
+      for (let p = 0; p < r; p++) { let d = 0; for (let k = 0; k < D; k++) d += Z[r * D + k] * Z[p * D + k]; for (let k = 0; k < D; k++) Z[r * D + k] -= d * Z[p * D + k]; }
+      let z = 0; for (let k = 0; k < D; k++) z += Z[r * D + k] ** 2; z = Math.sqrt(z) || 1; for (let k = 0; k < D; k++) Z[r * D + k] /= z;
+    }
+    Q = Z;
+  }
+  return Float32Array.from(Q);
+}
+// 白い不透明の下地を持つ素材は、縁からつながる白だけを抜く
 function cutPaper(d, w, h) {
   const white = (i) => d[i * 4 + 3] > 250 && d[i * 4] > 250 && d[i * 4 + 1] > 250 && d[i * 4 + 2] > 250;
   if (![0, w - 1, (h - 1) * w, h * w - 1].every(white)) return;

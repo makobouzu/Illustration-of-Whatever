@@ -4,6 +4,6 @@ public/ort
 .DS_Store
 .vercel
 *.log
-# いらすとやの素材。公開してよいと確認できるまでリポジトリに入れない
+# いらすとやの素材。大きいので別の置き場所(R2など)に上げる
 materials
 public/irasutoya
