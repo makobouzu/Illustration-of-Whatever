@@ -4,9 +4,10 @@
 
 ## 動かす
 
-1. Xcode 16 以降で `ios/Whatever.xcodeproj` を開く
-2. 左の一覧で Whatever(青いアイコン)→ TARGETS の Whatever → Signing & Capabilities → Team に自分の Apple ID を選ぶ
-3. iPhoneをつなぎ、上の端末の欄で選んで ▶ を押す
+1. ターミナルで、このリポジトリのフォルダーに移り `git pull` と `npm install`(計算用の部品が `public/ort` に入る)
+2. Xcode 16 以降で `ios/Whatever.xcodeproj` を開く
+3. 左の一覧で Whatever(青いアイコン)→ TARGETS の Whatever → Signing & Capabilities → Team に自分の Apple ID を選ぶ
+4. iPhoneをつなぎ、上の端末の欄で選んで ▶ を押す
 
 カメラを使うので、シミュレータでは撮れない。iOS 17 以降。
 
