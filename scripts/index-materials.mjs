@@ -13,6 +13,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import sharp from 'sharp';
 import { D, R, T, REC, FLAG, clipInput, conceptScores, topConcepts, resizeRGBA, busyness } from '../public/engine/core.js';
+import { spawnSync } from 'node:child_process';
 import { CLASSES, PERSON, GROUP, BACK, PLAIN, LETTER } from '../public/engine/classes.js';
 import { LIST, GROUPS } from '../public/engine/tags.js';
 import { WORDS } from '../public/engine/words.js';
@@ -22,9 +23,9 @@ const SIZE = 288, PACK = 12e6;
 const [src = 'materials/irasutoya', dst = 'public/irasutoya'] = process.argv.slice(2);
 if (!existsSync(`${src}/titles.json`)) { console.error(`${src} に titles.json がありません。先に collect を実行してください`); process.exit(1); }
 mkdirSync(dst, { recursive: true });
-for (const f of readdirSync(dst)) if (/^(pack-|img$|meta|emb|thumb|rec|proj|tag|names)/.test(f)) rmSync(`${dst}/${f}`, { recursive: true });
+for (const f of readdirSync(dst)) if (/^(pack-|img$|meta|emb|thumb|rec|proj|tag|note|ids|ledger|names)/.test(f)) rmSync(`${dst}/${f}`, { recursive: true });
 const titles = Object.entries(JSON.parse(readFileSync(`${src}/titles.json`))), clip = await clipRunner(), con = conceptEmb();
-const recs = [], names = [], embs = [], thumbs = [], packs = [], t0 = Date.now();
+const recs = [], ids = [], names = [], embs = [], thumbs = [], packs = [], t0 = Date.now();
 let pack = [], size = 0, batch = [], info = [];
 const closePack = () => { if (size) { writeFileSync(`${dst}/pack-${String(packs.length).padStart(2, '0')}.bin`, Buffer.concat(pack)); packs.push(size); pack = []; size = 0; } };
 const res = CLASSES.map(([, w]) => (w ? new RegExp(w) : null));
@@ -49,7 +50,7 @@ async function flush() {
   info.forEach((it, k) => {
     if (size + it.img.length > PACK) closePack();
     recs.push([it.w | (it.h << 16), size, it.img.length | (packs.length << 20), (tags(it.ja, it.en) | (it.busy << 6)) >>> 0]);
-    pack.push(it.img); size += it.img.length; names.push(it.ja ?? it.en); thumbs.push(it.thumb); embs.push(Float32Array.from(e.subarray(k * D, (k + 1) * D)));
+    pack.push(it.img); size += it.img.length; names.push(it.ja ?? it.en); ids.push(it.id); thumbs.push(it.thumb); embs.push(Float32Array.from(e.subarray(k * D, (k + 1) * D)));
   });
   batch = []; info = [];
   if (recs.length % 160 < 16) process.stdout.write(`\r${recs.length} / ${titles.length} 枚  残り約 ${Math.ceil((((Date.now() - t0) / recs.length) * (titles.length - recs.length)) / 60000)} 分   `);
@@ -68,7 +69,7 @@ for (const [id, t] of titles) {
     for (let y = 0; y < h; y++) sq.set(small.subarray(y * w * 4, (y + 1) * w * 4), ((y + oy) * s + ox) * 4);
     const th = resizeRGBA(data, f.width, f.height, T, T), v = new Uint16Array(T * T);
     for (let i = 0; i < T * T; i++) if (th[i * 4 + 3] > 110) v[i] = ((th[i * 4] >> 3) << 11) | ((th[i * 4 + 1] >> 3) << 6) | ((th[i * 4 + 2] >> 3) << 1) | 1;
-    batch.push(sq); info.push({ busy: busyness(data, f.width, f.height), img, w: f.width, h: f.height, ja: t.ja, en: t.en, thumb: v });
+    batch.push(sq); info.push({ id, busy: busyness(data, f.width, f.height), img, w: f.width, h: f.height, ja: t.ja, en: t.en, thumb: v });
     if (batch.length === 16) await flush();
   } catch (e) { console.warn(`\n${id} を飛ばしました: ${e.message}`); }
 }
@@ -95,8 +96,9 @@ embs.forEach((e, i) => {
 });
 const put = (f, a) => writeFileSync(`${dst}/${f}`, Buffer.from(a.buffer, a.byteOffset, a.byteLength));
 put('rec.bin', rec); put('emb.bin', eb); put('thumb.bin', tb); put('proj.bin', proj);
-writeFileSync(`${dst}/names.json`, JSON.stringify(names)); writeFileSync(`${dst}/meta.json`, JSON.stringify({ v: 2, n, packs, built: Date.now() }));
+writeFileSync(`${dst}/names.json`, JSON.stringify(names)); writeFileSync(`${dst}/ids.json`, JSON.stringify(ids)); writeFileSync(`${dst}/meta.json`, JSON.stringify({ v: 2, n, packs, built: Date.now() }));
 console.log(`\r${n} 枚を ${dst} にまとめました(画像 ${Math.round(packs.reduce((a, b) => a + b, 0) / 1e6)}MB、${packs.length} 個)          `);
+spawnSync(process.execPath, ['scripts/refine.mjs', dst], { stdio: 'inherit' }); // 分類の点検と向き調べ
 
 // 素材名に物の名前があれば、AIの判断より優先する。人や集団の絵は、持ち物の名前に引っぱられるので除く
 function named(name, flag, top, vocab) {

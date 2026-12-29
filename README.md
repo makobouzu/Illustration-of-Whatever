@@ -52,6 +52,9 @@ NEXT_PUBLIC_MATERIALS_URL=https://<置き場所>
 
 - `public/engine/core.js` 選び方の本体。`score` の重みで「見た目」と「意味」の割合を変える
 - `public/engine/classes.js` 80種類の物と、素材名の対応
+- `scripts/refine.mjs` 素材集の仕上げ。題名だけで決めた分類を絵で確かめ、左右の向きと文字の有無を書き足す。`npm run refine` でいつでもかけ直せる
+- `library/ledger.json` 人の目で確かめた台帳(素材の番号で管理)。`facing-right` 右向き、`facing-left` 左向き、`facing-none` 正面、`letters` 文字入り、`scene` 場面の絵、`skip` 使わない。直したら `npm run refine`
+- `public/irasutoya/ledger.csv` 全素材の一覧。表計算ソフトで開いて、番号や判定を確かめる
 - `public/engine/words.js` 412の物の言葉と、素材名の日本語の対応
 - `public/engine/tags.js` 札の一覧。素材には下ごしらえの時に、素材名とAI(CLIP)の両方で付ける。写真には撮影のたびに付ける
 - `public/engine/worker.js` モデルの読み込みと実行

@@ -57,10 +57,10 @@ async function open(remote) {
   }
   if (!meta) throw new Error('materials');
   const q = `?${meta.built}`, bin = (u) => get(u).then((r) => r.arrayBuffer());
-  const [rec, emb, thumb, proj, tag, con, cls, tags, pm] = await Promise.all([bin(`${base}/rec.bin${q}`), bin(`${base}/emb.bin${q}`), bin(`${base}/thumb.bin${q}`), bin(`${base}/proj.bin${q}`), bin(`${base}/tag.bin${q}`).catch(() => null), bin('/engine/concepts.bin'), bin('/engine/classes.bin'), bin('/engine/tags.bin'), get('/engine/photo-mean.json').then((r) => r.json())]);
+  const [rec, emb, thumb, proj, tag, note, front, con, cls, tags, pm] = await Promise.all([bin(`${base}/rec.bin${q}`), bin(`${base}/emb.bin${q}`), bin(`${base}/thumb.bin${q}`), bin(`${base}/proj.bin${q}`), bin(`${base}/tag.bin${q}`).catch(() => null), meta.note ? bin(`${base}/note.bin${q}`) : null, bin('/engine/front.bin'), bin('/engine/concepts.bin'), bin('/engine/classes.bin'), bin('/engine/tags.bin'), get('/engine/photo-mean.json').then((r) => r.json())]);
   const f = (b) => Float32Array.from(new Int8Array(b), (v) => v / 400);
   const R = new Uint32Array(rec);
-  lib = new Library({ rec: R, emb: new Int8Array(emb), thumb: new Uint16Array(thumb), proj: new Float32Array(proj), tag: tag && new Uint32Array(tag), tagEmb: f(tags), conceptEmb: f(con), classEmb: f(cls), photoMean: Float32Array.from(pm) });
+  lib = new Library({ rec: R, emb: new Int8Array(emb), thumb: new Uint16Array(thumb), proj: new Float32Array(proj), tag: tag && new Uint32Array(tag), note: note && new Int8Array(note), front: f(front), tagEmb: f(tags), conceptEmb: f(con), classEmb: f(cls), photoMean: Float32Array.from(pm) });
   engine = new Engine(run, lib);
   const where = new Uint32Array(lib.n * 2); for (let i = 0; i < lib.n; i++) { where[i * 2] = R[i * 8 + 1]; where[i * 2 + 1] = R[i * 8 + 2]; }
   self.postMessage({ type: 'library', base, built: meta.built, where }, [where.buffer]);

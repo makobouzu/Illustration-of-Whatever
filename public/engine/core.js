@@ -79,11 +79,14 @@ function axis(at) {
 }
 // 手に持つ道具など、どの向きに置かれていてもおかしくない物
 const LOOSE = new Set([25, 34, 35, 36, 37, 38, 42, 43, 44, 46, 65, 67, 73, 76, 79]);
+// 手に持って顔の前に来やすい物
+const HELD = new Set([25, 26, 30, 31, 32, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 63, 65, 66, 67, 73, 76, 78, 79]);
 const BABY = LIST.findIndex((t) => t.en === 'a person holding a baby or a pet');
 const BANDS = [[0, 0.17], [0.42, 0.67], [0.7, 0.95]];
 
 export class Library {
-  constructor({ rec, emb, thumb, proj, tag, conceptEmb, classEmb, tagEmb, photoMean }) {
+  constructor({ rec, emb, thumb, proj, tag, note, front, conceptEmb, classEmb, tagEmb, photoMean }) {
+    this.note = note ?? null; this.front = front ?? null; // 素材の左右の向き(正が左)と、写真の向きを読むための物差し
     this.tag = tag; this.tagEmb = tagEmb; // 札。1件につき64bit(u32×2)
     const n = (this.n = rec.length / REC);
     this.rec = rec; this.emb = emb; this.proj = proj; this.photoMean = photoMean; this.scale = 0.45 / 127;
@@ -181,6 +184,13 @@ export class Library {
   }
 
   // その種類(椅子、犬、人…)らしさを全素材について出す。素材名に書いてあれば確実、なければ絵の特徴で判断する
+  // 人の絵の、顔の上下左右の範囲(0〜1)。縮図の肌の色が続くところ
+  head(i) {
+    const row = (v) => { let a = T, b = -1; for (let u = 0; u < T; u++) { const j = i * T * T + v * T + u, L = this.lab[j * 3], A = this.lab[j * 3 + 1], B = this.lab[j * 3 + 2]; if (this.op[j] && L > 62 && A > 5 && A < 38 && B > 9 && B < 50) { a = Math.min(a, u); b = u; } } return b - a >= 2 ? [a, b + 1] : null; };
+    let v = 0; while (v < 7 && !row(v)) v++; if (v === 7) return null;
+    const t = v; let a = T, b = 0; for (let r; v < T && v < t + 6 && (r = row(v)); v++) { a = Math.min(a, r[0]); b = Math.max(b, r[1]); }
+    return [t / T, v / T, a / T, b / T];
+  }
   like(k) {
     if (this.cls.has(k)) return this.cls.get(k);
     const v = new Float32Array(this.n), q = this.reduce(this.classEmb, k * D); let m = 0, d2 = 0;
@@ -282,13 +292,21 @@ export class Engine {
     if (live.length && this.lib.tag) {
       const e = await this.run.clip(clipInput(live.map((o) => this.crop(scene, { ...o, full: true }))), live.length);
       live.forEach((o, i) => {
-        const near = new Set(det.filter((d) => d.c !== 0 && this.touch(d.b, o, scene)).map((d) => d.c));
+        const near = new Set(det.filter((d) => d.c !== 0 && this.touch(d.b, o, scene, d.c > 28 && d.c < 39 ? 0.5 : 0.12)).map((d) => d.c));
         o.tags = this.lib.read(e.subarray(i * D, (i + 1) * D), this.lib.photoMean, near, (o.x1 - o.x0 + 1) / (o.y1 - o.y0 + 1), o.cls !== 0, o.y1 > gh - 4);
+        o.near = near;
         o.lap = o.cls === 0 && det.some((d) => (d.c === 15 || d.c === 16) && this.within(d.b, o, scene) > 0.6);
         if (o.cls === 0) this.body(o, gw, gh);
-        o.sure = Math.min(1, o.area / (gw * gh) / 0.03); // 小さく写ったものは札があてにならない
+        o.sure = Math.min(1, o.area / (gw * gh) / 0.03); if (o.cls === 0 && HINT.some(([c]) => near.has(c))) o.sure = Math.max(o.sure, 0.75); // 小さく写ったものは札があてにならない
       });
     }
+    // 動物や乗り物の左右の向き。左半分と右半分のどちらが前らしいかを比べる
+    const sided = this.lib.front && this.lib.note ? objects.filter((o) => o.cls > 0 && this.lib.front[o.cls * D] + this.lib.front[o.cls * D + 1] + this.lib.front[o.cls * D + 2] !== 0 && o.area > gw * gh * 0.006).sort((a, b) => b.area - a.area).slice(0, 8) : [];
+    if (sided.length) {
+      const e = await this.run.clip(clipInput(sided.flatMap((o) => { const m = (o.x0 + o.x1) >> 1; return [this.crop(scene, { ...o, x1: m, cutX: 1 }), this.crop(scene, { ...o, x0: m, cutX: 1 })]; })), sided.length * 2);
+      sided.forEach((o, i) => { let d = 0; for (let k = 0; k < D; k++) d += (e[i * 2 * D + k] - e[(i * 2 + 1) * D + k]) * this.lib.front[o.cls * D + k]; o.dir = Math.max(-1, Math.min(1, d * 14)); });
+    }
+
     // 同じ場面の人は、たいてい同じことをしている。動作の判断を分け合い、1人だけの読み違いを減らす
     const people = objects.filter((o) => o.cls === 0 && o.tags && !o.part);
     if (people.length > 1) {
@@ -297,7 +315,15 @@ export class Engine {
     }
     // 名前の分からない物は奥、人や椅子など分かった物は手前に置く。顔の上に別の絵が重ならないように
     all.sort((a, b) => (a.cls === undefined ? 0 : 1) - (b.cls === undefined ? 0 : 1) || b.area - a.area);
-    for (const r of all) { const p = this.choose(scene, r); if (p) put(p, 2); }
+    // 人は、一緒に写っている物ごと描かれた絵を優先して先に決める。手に持った物は、その絵に任せて重ねない
+    const pick = new Map(), folks = [];
+    for (const r of [...all].sort((a, b) => (a.cls === 0 ? 0 : 1) - (b.cls === 0 ? 0 : 1))) {
+      const p = this.choose(scene, r); if (!p) continue;
+      if (r.cls > 0 && this.held(p, r, folks, gh)) continue;
+      if (r.cls === 0 && !r.part) folks.push([p, r]);
+      this.lib.used[p.i]++; pick.set(r, p);
+    }
+    for (const r of all) { const p = pick.get(r); if (!p) continue; this.lib.used[p.i]--; put(p, 2); }
     on({ type: 'done', count: placed.length });
     return placed.map((p) => this.out(p, scene));
   }
@@ -356,9 +382,9 @@ export class Engine {
     const k = G / s.L, x = Math.min(b[2] * k, o.x1) - Math.max(b[0] * k, o.x0), y = Math.min(b[3] * k, o.y1) - Math.max(b[1] * k, o.y0);
     return x > 0 && y > 0 ? (x * y) / ((b[2] - b[0]) * (b[3] - b[1]) * k * k) : 0;
   }
-  touch(b, o, s) {
-    const k = G / s.L, w = (o.x1 - o.x0) * 0.12, x = Math.min(b[2] * k, o.x1 + w) - Math.max(b[0] * k, o.x0 - w), y = Math.min(b[3] * k, o.y1 + w) - Math.max(b[1] * k, o.y0 - w);
-    return x > 0 && y > 0 && x * y > 0.25 * Math.min((b[2] - b[0]) * (b[3] - b[1]) * k * k, (o.x1 - o.x0) * (o.y1 - o.y0));
+  touch(b, o, s, reach = 0.12) {
+    const k = G / s.L, w = (o.x1 - o.x0) * reach, x = Math.min(b[2] * k, o.x1 + w) - Math.max(b[0] * k, o.x0 - w), y = Math.min(b[3] * k, o.y1 + w) - Math.max(b[1] * k, o.y0 - w);
+    return x > 0 && y > 0 && x * y > (reach > 0.2 ? 0.08 : 0.25) * Math.min((b[2] - b[0]) * (b[3] - b[1]) * k * k, (o.x1 - o.x0) * (o.y1 - o.y0));
   }
 
   async detect(s) {
@@ -563,7 +589,7 @@ export class Engine {
     const side = Math.max(r.x1 - r.x0 + 1, r.y1 - r.y0 + 1) * 1.12, cx = (r.x0 + r.x1 + 1) / 2, cy = (r.y0 + r.y1 + 1) / 2;
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const gx = cx + ((x + 0.5) / S - 0.5) * side, gy = cy + ((y + 0.5) / S - 0.5) * side;
-      if (gx < 0 || gy < 0 || gx >= s.gw || gy >= s.gh || (!r.full && !bit(r.bits, (gy | 0) * G + (gx | 0)))) continue;
+      if (gx < 0 || gy < 0 || gx >= s.gw || gy >= s.gh || (r.cutX && (gx < r.x0 || gx >= r.x1 + 1)) || (!r.full && !bit(r.bits, (gy | 0) * G + (gx | 0)))) continue;
       const n = Math.max(1, Math.min(4, Math.round((side * k) / S)));
       const px = Math.min(s.w - n, (gx * k) | 0), py = Math.min(s.h - n, (gy * k) | 0), o = (y * S + x) * 4;
       let a = 0, b = 0, c = 0;
@@ -594,6 +620,22 @@ export class Engine {
     return { ...win, named: true, area: r.area, cls: 0, tags: r.tags, part: r.part };
   }
 
+  // 物の置き場所の手直し。人の絵にもう描かれている物なら true(描かない)。顔をふさぐ物は、あごの下まで下げる
+  held(p, r, folks, gh) {
+    const lib = this.lib; if (p.clip || !HELD.has(r.cls)) return false;
+    const drawn = (q) => { const w = lib.rec[q.i * REC + 3]; return ((w >>> 8) & 255) === r.cls || ((w >>> 16) & 255) === r.cls; };
+    if (folks.some(([q, o]) => o.near?.has(r.cls) && drawn(q))) return true;
+    for (const [q, o] of folks) {
+      const l = q.x - q.w / 2, t = q.y - q.h / 2; if (p.x < l || p.x > l + q.w || p.y < t || p.y > t + q.h) continue;
+      if (drawn(q)) return true;
+      const f = lib.head(q.i); if (!f) continue;
+      const bottom = t + f[1] * q.h, top = t + f[0] * q.h, x0 = l + (q.flip ? 1 - f[3] : f[2]) * q.w, x1 = l + (q.flip ? 1 - f[2] : f[3]) * q.w;
+      const ox = Math.min(p.x + p.w / 2, x1) - Math.max(p.x - p.w / 2, x0), oy = Math.min(p.y + p.h / 2, bottom) - Math.max(p.y - p.h / 2, top);
+      if (ox > 0 && oy > 0 && ox * oy > p.w * p.h * 0.25 && p.w * p.h < (x1 - x0) * (bottom - top) * 1.5) p.y = Math.min(gh - p.h * 0.3, bottom + p.h * 0.45);
+    }
+    return false;
+  }
+
   choose(s, r) {
     if (r.part === 'body') { const p = this.limb(s, r); if (p) return p; }
     if (r.part === 'skin') { const p = this.cover(s, r); if (p) return { ...p, part: r.part, cls: 0, named: true }; }
@@ -602,7 +644,9 @@ export class Engine {
     if (known) {
       // 何か分かった物：同じ種類の素材に絞り、その中で様子と形が近いものを選ぶ
       const like = lib.like(r.cls), tone = this.tone(s, r);
-      for (let i = 0; i < n; i++) sem[i] = like[i] * 1.2 + this.sim(q, i) * (r.cls === 0 ? 1.5 : 1.1) + (r.tags ? lib.agree(r.tags, i, r.cls !== 0) * r.sure : 0) - this.shade(tone, i, r) * 0.006 - (r.cls === 0 && !lib.skin[i] ? 0.6 : 0);
+      for (let i = 0; i < n; i++) sem[i] = like[i] * 1.2 + this.sim(q, i) * (r.cls === 0 ? 1.5 : 1.1) + (r.tags ? lib.agree(r.tags, i, r.cls !== 0) * r.sure : 0) - this.shade(tone, i, r) * 0.006 - (r.cls === 0 && !lib.skin[i] ? 0.6 : 0) - (r.cls > 23 && lib.flag[i] & (FLAG.human | FLAG.group) ? 0.6 : 0);
+      // 傘を差す、ラケットを持つなど、一緒に写っている物が描かれた人の絵を選びやすくする
+      if (r.near?.size && r.cls === 0) for (let i = 0; i < n; i++) { const w = lib.rec[i * REC + 3], a = (w >>> 8) & 255, b = (w >>> 16) & 255; if (r.near.has(a) || r.near.has(b)) sem[i] += 0.5; }
       top = topk(sem, 160);
     } else {
       // 分からない物：意味と見た目の両方から候補を出す。照明がUFOになるのはここ
@@ -614,7 +658,7 @@ export class Engine {
     let win = null;
     for (const i of top) {
       const f = this.fit(s, r, i);
-      const score = sem[i] + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) - Math.min(4, lib.used[i]) * (known ? 0.16 : 0.4);
+      const score = sem[i] + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) + f.way * 0.3 - Math.min(4, lib.used[i]) * (known ? 0.16 : 0.4);
       if (!win || score > win.score) win = { ...f, i, score, sem: sem[i] };
     }
     // 形の合う絵がないかたまりは、面と同じように、絵の一部を形どおりに切り抜いて使う
@@ -679,7 +723,7 @@ export class Engine {
     const cutB = r.y1 > s.gh - 3, cutT = r.y0 < 2, cutL = r.x0 < 2, cutR = r.x1 > s.gw - 3, tilt = r.cls === undefined ? 1 : r.cls < 14 || (r.cls > 55 && r.cls < 63) || r.cls === 68 || r.cls === 72 ? 0 : 0.5;
     const e = this.edges(s, r), free = (r.cls === undefined || LOOSE.has(r.cls)) && !(lib.flag[i] & (FLAG.letter | FLAG.human | FLAG.group));
     // 顔が左右のどちらを向いているか分かっていれば、逆を向く置き方は減点する
-    const facing = r.look && Math.abs(lib.look[i]) > 0.03 ? r.look * Math.sign(lib.look[i]) * 0.12 : 0;
+    const way = r.dir && lib.note ? r.dir * Math.max(-1, Math.min(1, lib.note[i] / 35)) : 0, facing = way ? way * 0.22 : r.look && Math.abs(lib.look[i]) > 0.03 ? r.look * Math.sign(lib.look[i]) * 0.12 : 0;
     let best = null;
     const test = (x, y, h, rot, flip, turned = best?.turned) => {
       const w = h * asp, c = Math.cos(rot), sn = Math.sin(rot), o = i * T * T;
@@ -698,7 +742,7 @@ export class Engine {
       const cell = (w * h) / (T * T), I = inn * cell, iou = I / (op * cell + r.area - I + 1e-6);
       err = inn ? err / inn : 100;
       const v = iou - err * 0.004 - (turned ? 0.06 : Math.abs(rot) * 0.1) + (flip ? -facing : facing);
-      if (!best || v > best.v) best = { cut, v, iou: Math.min(1, iou), err, x, y, w, h, rot, flip, turned };
+      if (!best || v > best.v) best = { cut, v, iou: Math.min(1, iou), err, x, y, w, h, rot, flip, turned, way: flip ? -way : way };
     };
     for (const flip of lib.flag[i] & FLAG.letter ? [0] : [0, 1]) {
       for (const rot of tilt ? [0, -0.3 * tilt, 0.3 * tilt] : [0]) for (const k of [0, 0.35, 0.8]) test(cx, cy, hc + (hv - hc) * k, rot, flip, false);

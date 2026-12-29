@@ -8,6 +8,7 @@
     "dev": "npm run ort && next dev",
     "build": "npm run ort && next build",
     "start": "next start",
+    "refine": "node scripts/refine.mjs",
     "materials": "node scripts/collect.mjs && node scripts/index-materials.mjs materials/irasutoya public/irasutoya"
   },
   "dependencies": {
