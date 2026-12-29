@@ -21,7 +21,7 @@ struct ContentView: View {
                 // ページを隠すと絵を描く仕事が遅くなるので、いつも一番下に置いておく
                 Paper(studio: studio).accessibilityHidden(true)
                 if studio.mode == .live {
-                    Finder(session: camera.session).background(.white).accessibilityHidden(true)
+                    Finder(camera: camera).background(.white).accessibilityHidden(true)
                 } else {
                     Color.clear.contentShape(Rectangle())
                         .onTapGesture(coordinateSpace: .local) { if studio.mode == .done, !studio.photo { studio.touch($0) } }
@@ -44,6 +44,9 @@ struct ContentView: View {
         .task(id: agreed) {
             #if DEBUG
             // カメラのないシミュレータで確かめるときだけ、用意した写真を描く
+            if ProcessInfo.processInfo.environment["TRY_SIDE"] != nil, let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)); try? await Task.sleep(for: .seconds(2))
+            }
             if let path = ProcessInfo.processInfo.environment["TRY_PHOTO"], let image = UIImage(contentsOfFile: path) { studio.shoot(image, lang: lang); return }
             #endif
             if agreed { await camera.start() }
@@ -82,8 +85,8 @@ struct ContentView: View {
                 }
                 .frame(height: 80)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, safe.top + 8)
+            .padding(.leading, max(16, safe.left + 8)).padding(.trailing, max(16, safe.right + 8))
+            .padding(.top, max(16, safe.top + 8))
             .padding(.bottom, max(24, safe.bottom + 8))
         }
     }
@@ -91,7 +94,7 @@ struct ContentView: View {
     // 左下の小さな写真。端に寄せて余白を付ける書き方だと iOS 26 で出ないので、置く場所を数で決める
     @ViewBuilder private func pip(_ size: CGSize) -> some View {
         if let image = studio.mode == .done && studio.photo ? studio.thumbs.art : studio.thumbs.photo {
-            let small = Small.fit(image, size), at = CGPoint(x: 16 + small.width / 2 + 3, y: size.height - max(24, safe.bottom + 8) - small.height / 2 - 3)
+            let small = Small.fit(image, size), at = CGPoint(x: max(16, safe.left + 8) + small.width / 2 + 3, y: size.height - max(24, safe.bottom + 8) - small.height / 2 - 3)
             // 描いている間は見せるだけ、できあがったら押して切り替えられる(Web版と同じ)
             if studio.mode == .done {
                 Button { studio.turn(!studio.photo) } label: { Small(image: image, size: small) }
@@ -105,8 +108,9 @@ struct ContentView: View {
     // 絵の上の文字。待っている間は打ち込まれる名前、描いている間と触れたときは素材の題名
     @ViewBuilder private func caption(in size: CGSize) -> some View {
         if let tag = studio.tag {
+            let art = studio.frame(in: size)
             Plate(text: lang == .ja ? "\(tag.ja)のイラスト" : "Illustration of \(tag.en)", small: true)
-                .frame(maxWidth: 320).position(x: min(size.width - 88, max(88, CGFloat(tag.x) * size.width)), y: min(size.height - 144, max(128, CGFloat(tag.y) * size.height)))
+                .frame(maxWidth: 320).position(x: min(size.width - 88, max(88, art.minX + CGFloat(tag.x) * art.width)), y: min(size.height - 144, max(128, art.minY + CGFloat(tag.y) * art.height)))
         } else if studio.checking {
             Plate(text: words.checking)
         } else if studio.mode == .work {

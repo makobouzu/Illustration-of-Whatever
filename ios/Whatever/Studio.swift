@@ -23,6 +23,8 @@ final class Studio: NSObject {
     private(set) var now: UIImage?
     private(set) var thumbs: (photo: UIImage?, art: UIImage?) = (nil, nil)
     private(set) var photo = false
+    // 絵の横÷縦
+    private(set) var shape: CGFloat = 1
 
     @ObservationIgnored let web: WKWebView
     @ObservationIgnored private let files: Files
@@ -71,9 +73,17 @@ final class Studio: NSObject {
         guard let data = image.jpegData(compressionQuality: 0.92) else { trouble = .photo; return }
         files.photo = data
         self.lang = lang
+        shape = image.size.width / max(1, image.size.height)
         let small = CGSize(width: (image.size.width / 4).rounded(), height: (image.size.height / 4).rounded())
         thumbs = (UIGraphicsImageRenderer(size: small).image { _ in image.draw(in: CGRect(origin: .zero, size: small)) }, nil)
         begin()
+    }
+
+    // 画面の中で、絵が置かれている場所。ふだんは画面いっぱい、撮った後に画面を回したときは全体が見える大きさ(ios/Web/app.js の fit と同じ)
+    func frame(in size: CGSize) -> CGRect {
+        let off = size.width / max(1, size.height) / shape, across = size.width / shape
+        let height = max(off, 1 / off) > 1.25 ? min(across, size.height) : max(across, size.height), width = height * shape
+        return CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height)
     }
 
     // できた絵と元の写真を切り替える

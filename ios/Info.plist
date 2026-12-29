@@ -5,6 +5,7 @@
 	<key>NSCameraUsageDescription</key><string>Used to redraw what is in front of you with illustrations. A reduced copy of each photo is sent to an AI (Google Gemini). It is not stored or used for training.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key><string>Used to save the illustration and the photo.</string>
 	<key>UILaunchScreen</key><dict/>
-	<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
+	<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+	<key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict></plist>

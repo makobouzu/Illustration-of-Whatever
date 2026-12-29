@@ -35,7 +35,7 @@ const start = () => {
 
 try {
   const { studio } = await import('/engine/studio.js');
-  const s = studio({ canvas: art, shot, start, on: (type, v) => { if (type === 'start') show(false); if (type === 'now') return draw(v); tell(type, v); } });
+  const s = studio({ canvas: art, shot, start, on: (type, v) => { if (type === 'start') { show(false); fit(); } if (type === 'now') return draw(v); tell(type, v); } });
   // いま描いている素材を、小さくして Swift に渡す。間に合わなかった分は飛ばす
   let last = 0; const small = document.createElement('canvas');
   const draw = async (src) => {
@@ -44,6 +44,9 @@ try {
   };
   const show = (photo) => { shot.hidden = !photo && done; art.hidden = photo; };
   let done = false;
+  // 絵の置き方。ふだんは画面いっぱい、撮った後に画面を回して形が大きく違うときは、全体が見えるようにする(Studio.swift の frame と同じ)
+  const fit = () => { const off = innerWidth / innerHeight / (art.width / art.height), whole = Math.max(off, 1 / off) > 1.25; for (const c of [shot, art]) c.style.objectFit = whole ? 'contain' : 'cover'; return (whole ? Math.min : Math.max)(innerWidth / art.width, innerHeight / art.height); };
+  addEventListener('resize', fit);
   const jpeg = (c, type, q) => new Promise((ok) => c.toBlob(async (b) => ok(pack(await b.arrayBuffer())), type, q));
   window.app = {
     warm: () => s.warm(),
@@ -52,7 +55,7 @@ try {
       try { done = false; const im = new Image(); im.src = `/photo?${n}`; await im.decode(); await s.shoot(im, { sw: im.naturalWidth, sh: im.naturalHeight, lang }); } catch (e) { tell('error', 'photo'); }
     },
     show: (photo) => { done = true; show(photo); },
-    touch: (x, y) => { const k = Math.max(innerWidth / art.width, innerHeight / art.height); tell('touch', s.at((x - (innerWidth - art.width * k) / 2) / (art.width * k), (y - (innerHeight - art.height * k) / 2) / (art.height * k))); },
+    touch: (x, y) => { const k = fit(); tell('touch', s.at((x - (innerWidth - art.width * k) / 2) / (art.width * k), (y - (innerHeight - art.height * k) / 2) / (art.height * k))); },
     // 保存用に、絵と写真を渡す
     save: async () => tell('files', { art: await jpeg(art, 'image/png'), photo: await jpeg(shot, 'image/jpeg', 0.92) }),
     head: (id, status) => calls.get(id)?.head(status), data: (id, b) => calls.get(id)?.data(b), done: (id) => calls.get(id)?.done(), fail: (id) => calls.get(id)?.fail('network'),

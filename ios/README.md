@@ -9,7 +9,7 @@
 3. 左の一覧で Whatever(青いアイコン)→ TARGETS の Whatever → Signing & Capabilities → Team に自分の Apple ID を選ぶ
 4. iPhoneをつなぎ、上の端末の欄で選んで ▶ を押す
 
-カメラを使うので、シミュレータでは撮れない。iOS 17 以降。
+カメラを使うので、シミュレータでは撮れない。iOS 17 以降。iPhone と iPad、縦向きと横向きに対応。
 
 ## しくみ
 

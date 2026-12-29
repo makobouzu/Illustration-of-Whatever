@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix: { os: [macos-15, macos-26] }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: npm install --omit=dev && npm run ort
@@ -24,20 +24,27 @@ jobs:
       - name: draw
         run: |
           curl -sfL -A 'whatever-ci (github.com/makobouzu)' -o "$RUNNER_TEMP/photo.jpg" 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/A_standard_living_room_in_Accra.jpg/1280px-A_standard_living_room_in_Accra.jpg'
-          # 縦長の画面に合わせて切る
-          sips --cropToHeightWidth 850 392 "$RUNNER_TEMP/photo.jpg" >/dev/null
-          D=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print(next(d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if d['name'].startswith('iPhone 1')))")
-          xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b >/dev/null
-          xcrun simctl install "$D" build/Build/Products/Debug-iphonesimulator/Whatever.app
-          mkdir -p shots
-          xcrun simctl launch "$D" com.makobouzu.illustration-of-whatever -lang ja; sleep 8; xcrun simctl io "$D" screenshot shots/0.png
-          xcrun simctl terminate "$D" com.makobouzu.illustration-of-whatever
-          SIMCTL_CHILD_TRY_PHOTO="$RUNNER_TEMP/photo.jpg" xcrun simctl launch "$D" com.makobouzu.illustration-of-whatever -lang ja -agreedAI YES
-          for i in 1 2 3 4 5 6; do sleep 15; xcrun simctl io "$D" screenshot shots/$i.png; done
-          xcrun simctl spawn "$D" log show --last 4m --style compact --predicate 'process == "Whatever"' 2>/dev/null | grep -iE "error|fault|crash" | tail -40 > shots/log.txt || true
-          # 左下の小さな写真が、描いている間もできた後も見えているかを、元の写真と比べて確かめる
           python3 -m pip install -q --break-system-packages pillow 2>/dev/null || python3 -m pip install -q pillow
-          python3 ios/check.py "$RUNNER_TEMP/photo.jpg" shots
+          # 名前、端末、写真の高さと幅、横向きか、1ptの画素数
+          bad=0
+          while read -r name kind h w side k; do
+            cp "$RUNNER_TEMP/photo.jpg" "$RUNNER_TEMP/$name.jpg"; sips --cropToHeightWidth $h $w "$RUNNER_TEMP/$name.jpg" >/dev/null
+            D=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c "import json,os,sys;print(next(d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if d['name'].replace(' ','').startswith(os.environ['KIND'])))")
+            xcrun simctl boot "$D" 2>/dev/null || true; xcrun simctl bootstatus "$D" -b >/dev/null
+            xcrun simctl install "$D" build/Build/Products/Debug-iphonesimulator/Whatever.app
+            mkdir -p shots/$name
+            if [ $side = 1 ]; then export SIMCTL_CHILD_TRY_SIDE=1; else unset SIMCTL_CHILD_TRY_SIDE; fi
+            SIMCTL_CHILD_TRY_PHOTO="$RUNNER_TEMP/$name.jpg" xcrun simctl launch --terminate-running-process "$D" com.makobouzu.illustration-of-whatever -lang ja -agreedAI YES
+            for i in 1 2 3 4; do sleep 14; xcrun simctl io "$D" screenshot shots/$name/$i.png; done </dev/null
+            # 左下の小さな写真が、描いている間もできた後も見えているかを、元の写真と比べて確かめる
+            python3 ios/check.py "$RUNNER_TEMP/$name.jpg" shots/$name $name $k </dev/null || bad=1
+          done <<'LIST'
+          iphone iPhone1 850 392 0 3
+          iphone-side iPhone1 589 1280 1 3
+          ipad iPadPro13 850 638 0 2
+          ipad-side iPadPro13 850 1133 1 2
+          LIST
+          [ $bad = 0 ]
           ls -la ~/Library/Logs/DiagnosticReports 2>/dev/null | tail -3
       - uses: actions/upload-artifact@v4
         if: always()

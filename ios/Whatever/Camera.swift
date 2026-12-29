@@ -11,6 +11,11 @@ final class Camera: NSObject {
     @ObservationIgnored let session = AVCaptureSession()
     @ObservationIgnored private let output = AVCapturePhotoOutput()
     @ObservationIgnored private let queue = DispatchQueue(label: "camera")
+    // 画面の向きに、映像と写真の向きを合わせる
+    @ObservationIgnored private weak var layer: AVCaptureVideoPreviewLayer?
+    @ObservationIgnored private var device: AVCaptureDevice?
+    @ObservationIgnored private var level: AVCaptureDevice.RotationCoordinator?
+    @ObservationIgnored private var watch: NSKeyValueObservation?
     @ObservationIgnored private var waiting: CheckedContinuation<Data?, Never>?
 
     func start() async {
@@ -41,8 +46,32 @@ final class Camera: NSObject {
         guard session.canAddInput(input) else { return false }
         session.addInput(input)
         if session.outputs.isEmpty { guard session.canAddOutput(output) else { return false }; session.addOutput(output) }
-        if let line = output.connection(with: .video), line.isVideoRotationAngleSupported(90) { line.videoRotationAngle = 90 }
+        // iPadで、ほかのアプリと並べて使うときもカメラを使えるようにする
+        if session.isMultitaskingCameraAccessSupported { session.isMultitaskingCameraAccessEnabled = true }
+        self.device = device
+        follow()
         return true
+    }
+
+    // カメラの映像を出す面ができたとき
+    func show(on layer: AVCaptureVideoPreviewLayer) { self.layer = layer; follow() }
+
+    // 映像と写真に同じ角度を使い、見えていたとおりに撮れるようにする。画面が回るたびに呼ばれる
+    private func follow() {
+        watch = nil
+        guard let device, let layer else { return }
+        let level = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: layer)
+        self.level = level
+        watch = level.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.initial, .new]) { [weak self] level, _ in
+            let angle = level.videoRotationAngleForHorizonLevelPreview
+            Task { @MainActor in self?.turn(angle) }
+        }
+    }
+
+    private func turn(_ angle: CGFloat) {
+        for line in [layer?.connection, output.connection(with: .video)] {
+            if let line, line.isVideoRotationAngleSupported(angle) { line.videoRotationAngle = angle }
+        }
     }
 
     // 画面に見えていた範囲だけを、長辺1920pxで切り出す
@@ -74,7 +103,7 @@ extension Camera: AVCapturePhotoCaptureDelegate {
 }
 
 struct Finder: UIViewRepresentable {
-    let session: AVCaptureSession
+    let camera: Camera
     final class Screen: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
@@ -82,8 +111,9 @@ struct Finder: UIViewRepresentable {
     func makeUIView(context: Context) -> Screen {
         let view = Screen()
         view.backgroundColor = .white
-        view.preview.session = session
+        view.preview.session = camera.session
         view.preview.videoGravity = .resizeAspectFill
+        camera.show(on: view.preview)
         return view
     }
     func updateUIView(_ view: Screen, context: Context) {}
