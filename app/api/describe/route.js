@@ -3,7 +3,7 @@
 import { AREAS } from '../../../public/engine/areas.js';
 import { STAGES } from '../../../public/engine/stages.js';
 import { KINDS } from '../../../public/engine/kinds.js';
-import { ask, guard, say, words } from '../../../lib/ask.js';
+import { ask, guard, say, words, tried } from '../../../lib/ask.js';
 
 export const runtime = 'nodejs';
 export const maxDuration = 40;
@@ -68,7 +68,7 @@ export async function POST(req) {
   const { no, key } = guard(req, 'image/jpeg', MAX, 'a'); if (no) return say(no);
   const img = Buffer.from(await req.arrayBuffer());
   if (img.length > MAX || img.length < 100 || img[0] !== 0xff || img[1] !== 0xd8) return say(400);
-  const en = req.headers.get('x-lang') === 'en', test = !!req.headers.get('x-test');
+  const en = req.headers.get('x-lang') === 'en', test = tried(req);
   // 物の名前は、AIの答えが届いた分から1行ずつ返す。待っている間の文字に使う
   return new Response(new ReadableStream({ async start(c) {
   const put = (o) => { try { c.enqueue(new TextEncoder().encode(`${JSON.stringify(o)}\n`)); } catch {} }; let shown = 0;
@@ -87,7 +87,7 @@ export async function POST(req) {
     })).filter((a) => a.poly.length > 2);
     const stage = STAGES[out.g] ? { name: out.g, line: num(out.h, 1000) || 600 } : null;
     put({ done: { stage, areas, things } });
-  } catch (e) { console.error('describe', e.name, e.message?.slice(0, 80)); put({ no: 502 }); }
+  } catch (e) { console.error('describe', e.name, e.message?.slice(0, 80)); put({ no: /status (402|403|429)/.test(e.message ?? '') ? 429 : 502 }); }
   try { c.close(); } catch {}
   } }), { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' } });
 }

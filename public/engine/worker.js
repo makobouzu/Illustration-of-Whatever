@@ -96,11 +96,11 @@ async function tell(jpeg, job, lang, test, remote) {
   // 素材やモデルの読み込みを待たずに、すぐ写真を送る。名前は届いた分から画面に出す
   const list = load(remote).then(() => titles?.()), seen = [];
   try {
-    const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Lang': lang, ...(test ? { 'X-Test': '1' } : {}) }, body: jpeg, signal: AbortSignal.timeout(36000) }); if (!r.ok) { await list; return null; }
+    const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Lang': lang, ...(test ? { 'X-Test': '1' } : {}) }, body: jpeg, signal: AbortSignal.timeout(36000) }); if (r.status === 429 || r.status === 403) { send({ type: 'busy', job }); await list; return null; } if (!r.ok) { await list; return null; }
     const rd = r.body.getReader(), dec = new TextDecoder(); let rest = '', d = null;
     for (;;) {
       const { done, value } = await rd.read(); rest += done ? '\n' : dec.decode(value, { stream: true }); const lines = rest.split('\n'); rest = lines.pop();
-      for (const l of lines) { if (!l.trim()) continue; const m = JSON.parse(l); if (m.seen) { seen.push({ ja: m.seen, en: m.seen }); send({ type: 'told', job, things: seen.slice() }); } else if (m.done) d = m.done; }
+      for (const l of lines) { if (!l.trim()) continue; const m = JSON.parse(l); if (m.seen) { seen.push({ ja: m.seen, en: m.seen }); send({ type: 'told', job, things: seen.slice() }); } else if (m.done) d = m.done; else if (m.no === 429) send({ type: 'busy', job }); }
       if (done) break;
     }
     await list; if (!d) return null;

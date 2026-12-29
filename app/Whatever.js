@@ -5,8 +5,8 @@ import { tint, plane } from '../public/engine/areas.js';
 import { dye } from '../public/engine/dye.js';
 
 const LONG = 1024, OUT = 1920;
-const TEST = typeof location !== 'undefined' && location.search.includes('src='); // 試し用の写真のときだけ、AIの答えをサーバーの記録に残す
-const UPLOAD = true; // 試験用。手元の写真を選んで試すボタン。公開するときは false にする
+const TEST = process.env.NEXT_PUBLIC_TRY === '1' && typeof location !== 'undefined' && location.search.includes('src='); // 試し用の写真のときだけ、AIの答えをサーバーの記録に残す
+const UPLOAD = process.env.NEXT_PUBLIC_TRY === '1'; // 試験用。手元の写真を選んで試すボタン。公開版では出ない
 const REMOTE = process.env.NEXT_PUBLIC_MATERIALS_URL || ''; // 素材集を別のサーバーに置くときの住所
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
 const Ring = ({ p }) => <svg className="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="37" />{p != null && <circle className="run" cx="40" cy="40" r="37" pathLength="1" strokeDasharray={`${p} 1`} />}</svg>;
@@ -150,14 +150,15 @@ export default function Whatever() {
       else if (m.type === 'progress') setStep(0.6 + (m.done / m.total) * 0.4);
       else if (m.type === 'piece') add(m.piece, m.job, m.title, m.titles, m.instead);
       else if (m.type === 'gone') chain.current = chain.current.then(() => { if (m.job === job.current) erase(m.order); }).catch(() => {});
-      else if (m.type === 'done') chain.current = chain.current.then(async () => { if (m.job !== job.current) return; const f = m.notes && (await compare(m.notes, m.job)); if (m.job !== job.current) return; if (f && (f.fix.length || f.add.length)) w.postMessage({ type: 'fix', job: m.job, ...f }); else finish(); }).catch(broke);
-      else if (m.type === 'end') chain.current = chain.current.then(() => { if (m.job === job.current) finish(); }).catch(broke);
+      else if (m.type === 'done') chain.current = chain.current.then(async () => { if (m.job !== job.current) return; const f = m.notes && (await compare(m.notes, m.job)); if (m.job !== job.current) return; if (f && (f.fix.length || f.add.length)) w.postMessage({ type: 'fix', job: m.job, ...f }); else finish(); }).catch(() => broke());
+      else if (m.type === 'end') chain.current = chain.current.then(() => { if (m.job === job.current) finish(); }).catch(() => broke());
+      else if (m.type === 'busy') broke('busy');
       else if (m.type === 'error') broke();
     };
-    w.onerror = broke;
+    w.onerror = () => broke();
     return (worker.current = w);
   };
-  const broke = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); setNames([]); setTag(null); setChecking(false); clearTimeout(alarm.current); setError('fail'); };
+  const broke = (why = 'fail') => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); setNames([]); setTag(null); setChecking(false); clearTimeout(alarm.current); setError(why); };
   // 途中で止まったときは、同じ写真でもう一度描く
   const redo = () => { const c = shot.current, o = sheet(c); o.getContext('2d').drawImage(c, 0, 0); shoot(o, whole).catch(() => setError('fail')); };
 
@@ -271,7 +272,7 @@ export default function Whatever() {
     setLang(l === 'ja' || l === 'en' ? l : 'en');
     openCamera('environment');
     // 試し用: 公開されている写真の住所を渡して描く。写真を選ぶボタンと一緒に、本番では外す
-    const src = UPLOAD && new URLSearchParams(location.search).get('src');
+    const src = UPLOAD ? new URLSearchParams(location.search).get('src') : null;
     if (src?.startsWith('https://upload.wikimedia.org/')) { const im = new Image(); im.crossOrigin = 'anonymous'; im.src = src; im.decode().then(() => shoot(im)).catch(() => setError('photo')); }
     // 別のアプリから戻ったとき、止まったカメラを開き直す
     const back = () => { const k = stream.current?.getVideoTracks()[0]; if (!document.hidden && k && k.readyState === 'ended') openCamera(k.getSettings().facingMode || 'environment'); };
@@ -349,7 +350,7 @@ export default function Whatever() {
         <button ref={info} className="round" aria-label={t.about} onClick={() => setAbout(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10.5v7" /><path d="M12 6.5v.01" strokeWidth="3" /></svg></button>
       </header>
 
-      {error && <div className="message" role="alert"><p>{t[error]}</p>{error === 'fail' ? <><button onClick={redo}>{t.redo}</button><button onClick={cancel}>{t.back}</button></> : <button onClick={() => openCamera(facing)}>{t.retry}</button>}</div>}
+      {error && <div className="message" role="alert"><p>{t[error]}</p>{error === 'fail' || error === 'busy' ? <><button onClick={redo}>{t.redo}</button><button onClick={cancel}>{t.back}</button></> : <button onClick={() => openCamera(facing)}>{t.retry}</button>}</div>}
 
       <nav inert={about}>
         {mode === 'live' ? <>
