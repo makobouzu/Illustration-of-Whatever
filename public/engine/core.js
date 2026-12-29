@@ -622,6 +622,7 @@ export class Engine {
       }
       on({ type: 'scan', done: 2, total: 2 });
       const stage = STAGES[told.stage?.name]?.deep && keep.some((o) => o.cls > 0 && o.cls < 8 && o.area > total * 0.004) ? null : this.stage(s, told, keep); if (stage) return { objects: keep.filter((o) => !/雲|空$/.test(o.say?.names.join() ?? '')), parts: [], surfaces: [], told, areas: [], stage };
+      if (told.areas.length) told.areas.forEach((a) => a.poly && this.turn(a));
       if (told.areas.length && told.areas.every((a) => a.poly)) return { objects: keep, parts: [], surfaces: [], told, areas: this.flood(s, told.areas, [], keep, []) };
       // 天井と壁、左右の壁のように、同じ種類でも明るさの違う面を見分けるため、格子状に点を打って形を集める
       const grid = [], planes = [], nx = rw > rh ? 7 : 5, ny = rw > rh ? 5 : 7; for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) grid.push([((x + 0.5) / nx) * rw, ((y + 0.5) / ny) * rh]);
@@ -776,6 +777,15 @@ export class Engine {
       if (area > 30) out.push({ kind: '幅木', side: SIDE.front, v: null, bits, area, rgb: [122, 82, 52] });
     }
     return out;
+  }
+  // 壁の輪郭の左右で高さが違えば、そこから壁の向きと消失点を計算する。画面の端で切れている壁は、AIの答えに任せる
+  turn(a) {
+    if (!['壁', '木の壁', 'タイル', 'レンガ'].includes(a.kind) || a.side < 2 || a.side > 4) return;
+    const xs = a.poly.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), w = x1 - x0; if (w < 80) return;
+    const l = a.poly.filter((q) => q[1] < x0 + w * 0.15).map((q) => q[0]), r = a.poly.filter((q) => q[1] > x1 - w * 0.15).map((q) => q[0]); if (l.length < 2 || r.length < 2) return;
+    const a0 = Math.min(...l), a1 = Math.max(...l), b0 = Math.min(...r), b1 = Math.max(...r); if (Math.min(a0, b0) < 5 || Math.max(a1, b1) > 995 || a1 - a0 < 40 || b1 - b0 < 40) return;
+    const p = a1 - a0, q = b1 - b0; if (Math.abs(Math.log(p / q)) < 0.1) { a.side = SIDE.front; return; }
+    const t = p / (p - q); a.side = q < p ? SIDE.left : SIDE.right; a.v = [a0 + (b0 - a0) * t, x0 + w * t];
   }
   // 面の消失点を確かめる。面の中や近すぎる所にあるときは、遠近を付けない
   point(a) {
