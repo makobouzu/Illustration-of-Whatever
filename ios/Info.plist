@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-	<key>CFBundleDisplayName</key><string>Whatever</string>
-	<key>NSCameraUsageDescription</key><string>目の前のものを、イラストで描き直すために使います。 / Used to redraw what is in front of you with illustrations.</string>
-	<key>NSPhotoLibraryAddUsageDescription</key><string>できたイラストと元の写真を保存するために使います。 / Used to save the illustration and the photo.</string>
+	<key>CFBundleDisplayName</key><string>Illustration of Whatever</string>
+	<key>NSCameraUsageDescription</key><string>Used to redraw what is in front of you with illustrations.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key><string>Used to save the illustration and the photo.</string>
 	<key>UILaunchScreen</key><dict/>
 	<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
