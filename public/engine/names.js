@@ -27,7 +27,9 @@ export class Names {
   // 候補の題名をいくつか受け取り、全素材との近さ(0〜1)を返す。後ろの候補ほど少し軽くする
   match(titles) {
     const out = new Float32Array(this.n), v = new Float32Array(this.n);
-    titles.slice(0, 4).forEach((t, q) => {
+    // ひらがなだけの言葉は、カタカナの題名も探す(じょうろ→ジョウロ)
+    const all = titles.slice(0, 4).flatMap((t, q) => (/^[ぁ-んー]{3,}$/.test(t) ? [[t, q], [t.replace(/[ぁ-ん]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 96)), q]] : [[t, q]]));
+    all.forEach(([t, q]) => {
       const g = grams(clean(String(t).slice(0, 40)).replace(/[()]/g, '')); let z = 0; v.fill(0);
       for (const [k, w] of g) { const a = this.at.get(k), f = a ? this.idf(a) : Math.log(1 + this.n); z += (w * f) ** 2; if (a) for (let i = 0; i < a.length; i += 2) v[a[i]] += w * f * a[i + 1] * f; }
       z = Math.sqrt(z) || 1; for (let i = 0; i < this.n; i++) if (v[i]) out[i] = Math.max(out[i], (v[i] / z / this.len[i]) * (1 - q * 0.08));

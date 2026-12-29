@@ -74,7 +74,7 @@ const load = (remote) => (ready ??= (async () => { await open(remote); for (cons
 async function choose(things) {
   if (!things.length || !lib.names) return null;
   try {
-    const got = engine.shortlist(things), at = got.map((g) => g.at), body = JSON.stringify({ things: things.map((t, k) => ({ name: t.names[0], look: t.look, facing: t.facing, from: got[k].from, titles: at[k].map((i) => plain(lib.names.list[i])) })) });
+    const got = engine.shortlist(things), at = got.map((g) => g.at), body = JSON.stringify({ things: things.map((t, k) => ({ name: t.names[0], look: t.look, facing: t.facing, from: got[k].from, titles: at[k].map((i) => plain(lib.names.list[i])), hues: at[k].map((i) => engine.hue(i)) })) });
     const r = await fetch('/api/choose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(13000) }); if (!r.ok) return null;
     return (await r.json()).picks.map((p, k) => p && p.map((n) => at[k][n]));
   } catch { return null; }
@@ -90,6 +90,6 @@ async function tell(jpeg, job, lang) {
 self.onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'load') await load(m.remote);
-    if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg, m.job, m.lang)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send(e.type === 'piece' && lib.names && e.piece.layer === 2 ? { ...e, job: m.job, title: lib.names.list[e.piece.i] } : { ...e, job: m.job }), { told, picks: told.then((d) => d?.picks) }); }
+    if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg, m.job, m.lang)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send(e.type === 'piece' && e.piece.group ? { ...e, job: m.job, titles: e.piece.group.map((p) => lib.names.list[p.i]) } : e.type === 'piece' && lib.names && e.piece.layer === 2 ? { ...e, job: m.job, title: lib.names.list[e.piece.i] } : { ...e, job: m.job }), { told, picks: told.then((d) => d?.picks) }); }
   } catch (e) { send({ type: 'error', job: m.job, message: String(e?.message ?? e) }); }
 };

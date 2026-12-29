@@ -36,11 +36,11 @@ function stencil({ bits, w, h }) {
 const sheet = (c) => Object.assign(document.createElement('canvas'), { width: c.width, height: c.height });
 
 // 面に敷く1枚分。素材の一部を写真の色に寄せ、継ぎ目が出ないように上下左右へ折り返す
-function tile(img, { crop: [a, b, c, d], size, rgb, kind }, long) {
+function tile(img, { crop: [a, b, c, d], size, rgb, kind, night }, long) {
   const sw = Math.round((c - a) * img.naturalWidth), sh = Math.round((d - b) * img.naturalHeight), one = Object.assign(document.createElement('canvas'), { width: sw, height: sh }), g = one.getContext('2d');
   g.drawImage(img, Math.round(a * img.naturalWidth), Math.round(b * img.naturalHeight), sw, sh, 0, 0, sw, sh);
   const px = g.getImageData(0, 0, sw, sh), m = [0, 0, 0]; for (let i = 0; i < px.data.length; i += 4) for (let k = 0; k < 3; k++) m[k] += px.data[i + k];
-  tint(px.data, m.map((v) => v / (sw * sh)), rgb, kind); g.putImageData(px, 0, 0);
+  tint(px.data, m.map((v) => v / (sw * sh)), rgb, kind, night); g.putImageData(px, 0, 0);
   const h = Math.round(size * long), w = Math.round((h * sw) / sh), two = Object.assign(document.createElement('canvas'), { width: w * 2, height: h * 2 }), t = two.getContext('2d');
   t.imageSmoothingQuality = 'high'; for (const x of [0, 1]) for (const y of [0, 1]) { t.setTransform(x ? -1 : 1, 0, 0, y ? -1 : 1, x ? w * 2 : 0, y ? h * 2 : 0); t.drawImage(one, 0, 0, w, h); }
   return two;
@@ -136,7 +136,7 @@ export default function Whatever() {
       else if (m.type === 'told') setNames(m.things);
       else if (m.type === 'scan') setStep((m.done / m.total) * 0.6);
       else if (m.type === 'progress') setStep(0.6 + (m.done / m.total) * 0.4);
-      else if (m.type === 'piece') add(m.piece, m.job, m.title);
+      else if (m.type === 'piece') add(m.piece, m.job, m.title, m.titles);
       else if (m.type === 'done') chain.current = chain.current.then(() => { if (m.job === job.current) finish(); }).catch(broke);
       else if (m.type === 'error') broke();
     };
@@ -146,13 +146,18 @@ export default function Whatever() {
   const broke = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); setError('fail'); };
 
   // 届いた順に1枚ずつ、写真の上へ貼っていく
-  const add = (p, id, title) => {
-    const im = image(p.i);
+  const add = (p, id, title, titles) => {
+    // 街並みや人混みは、数列ぶんをまとめて1枚として重ねる
+    const im = p.group ? Promise.all(p.group.map((q) => image(q.i))) : image(p.i);
     chain.current = chain.current.then(async () => {
       const i = await im, c = canvas.current;
       if (id !== job.current || !i || !c) return;
       const k = OUT / LONG;
       if (title) { const h = { ja: title.replace(/の?イラスト/g, ''), en: p.en, x: (p.x * k) / c.width, y: (p.y * k) / c.height, w: (p.w * k) / c.width, h: (p.h * k) / c.height, z: p.order }; hits.current.push(h); setTag(h); }
+      if (p.group) {
+        const c0 = p.group.map((q, n) => ({ ja: titles[n].replace(/の?イラスト/g, ''), x: (q.x * k) / c.width, y: (q.y * k) / c.height, w: (q.w * k) / c.width, h: (q.h * k) / c.height, z: -1e4 + p.order * 100 + n })); hits.current.push(...c0);
+        await settle((g) => p.group.forEach((q, n) => { if (!i[n]) return; g.save(); g.translate(q.x * k, q.y * k); if (q.flip) g.scale(-1, 1); g.drawImage(i[n], (-q.w / 2) * k, (-q.h / 2) * k, q.w * k, q.h * k); g.restore(); }), p, id); return;
+      }
       let draw = (g) => {
         g.save(); g.translate(p.x * k, p.y * k); g.rotate(p.rot); if (p.flip) g.scale(-1, 1);
         const [a, b] = p.cut ?? [0, 1]; // 体の一部だけを使うときは、絵の上下を切る
@@ -278,7 +283,7 @@ export default function Whatever() {
   const p = load != null ? load : mode === 'work' ? step : null;
 
   return (
-    <main className={whole && mode !== 'live' ? 'whole' : ''}>
+    <main aria-label={t.title} className={whole && mode !== 'live' ? 'whole' : ''}>
       <video ref={video} playsInline muted className={facing === 'user' ? 'mirror' : ''} hidden={mode !== 'live'} />
       <canvas ref={shot} hidden={mode !== 'work' && !(mode === 'done' && photo)} />
       <canvas ref={canvas} onClick={mode === 'done' ? touch : undefined} hidden={mode === 'live' || (mode === 'done' && photo)} />
@@ -288,7 +293,6 @@ export default function Whatever() {
           {mode !== 'live' && <button className="round" aria-label={mode === 'work' ? t.stop : t.back} onClick={mode === 'work' ? cancel : () => openCamera(facing)}><Icon d={SHUT} /></button>}
           {mode === 'done' && <button className="round" aria-label={t.save} onClick={save}><Icon d={SAVE} /></button>}
         </div>
-        <h1 className={mode === 'live' ? '' : 'tight'}>{lang === 'ja' ? t.title : <>Illustration <br />of Whatever</>}</h1>
         <button ref={info} className="round" aria-label={t.about} onClick={() => setAbout(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10.5v7" /><path d="M12 6.5v.01" strokeWidth="3" /></svg></button>
       </header>
 
@@ -313,12 +317,13 @@ export default function Whatever() {
           <h2>{t.title}</h2>
           <button ref={shut} id="shut" className="round" aria-label={t.shut} onClick={closeAbout}><Icon d={SHUT} /></button>
           <div id="lang" role="group">{[['en', 'English'], ['ja', '日本語']].map(([l, n]) => <button key={l} lang={l} aria-pressed={lang === l} onClick={() => pick(l)}>{n}</button>)}</div>
-          <p>{t.concept}</p>
+          <p className="concept">{t.concept}</p>
           <p>{t.privacy}</p>
           <h3>{t.credit}</h3>
           <ul>
             <li><a href="https://www.mako-bouzu.com" target="_blank" rel="noopener">makobouzu (Makoto Amano)</a></li>
             <li>{t.by}: <a href="https://www.irasutoya.com" target="_blank" rel="noopener">{lang === 'ja' ? 'いらすとや' : 'Irasutoya'}</a></li>
+            <li>{t.ai}: {t.models}</li>
             <li><a href="https://github.com/makobouzu/Illustration-of-Whatever" target="_blank" rel="noopener">{t.code}</a></li>
           </ul>
         </div>
