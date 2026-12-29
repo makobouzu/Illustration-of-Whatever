@@ -87,6 +87,7 @@ const LOOSE = new Set([25, 34, 35, 36, 37, 38, 42, 43, 44, 46, 65, 67, 73, 76, 7
 const HELD = new Set([25, 26, 30, 31, 32, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 63, 65, 66, 67, 73, 76, 78, 79]);
 // 決まった輪郭がなく、広がっている物
 const SPREAD = /布団|毛布|ブランケット|シーツ|タオルケット/;
+const BLOCK = /街並み|町並み|ビル群|建物群|家並み|ビル街|住宅街/;
 const HOUSE = /^(建物|ビル|高層ビル|マンション|アパート|家|長い建物|倉庫|病院|学校|工場|お店|飲食店|中華料理店|喫茶店|コンビニ|閉まった店|駅|店|住宅|商店)$/;
 const areas0 = (r) => r.strict; // 同じ人の絵を並べない
 // 題名の性別と年代が、説明と食い違わないか
@@ -301,6 +302,11 @@ export class Engine {
       const near = Math.min(L * 0.6, Math.max(0, ...objects.map((o) => (o.cls === 0 ? 2.4 : o.cls === 2 ? 1.6 : 0) * (o.y1 < gh - 3 && o.x0 > 2 && o.x1 < gw - 3 ? o.y1 - o.y0 : 0))));
       for (const a of areas) if (a.kind === '街並み') { let x0 = G, y0 = G, x1 = 0, y1 = 0; for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) if (bit(a.bits, y * G + x)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } send(this.scatter(scene, a.bits, x0, y0, x1, y1, (y) => Math.max(L * (0.08 + 0.13 * (y / gh)), near), TOWN, true, 110)); }
       const tall = objects.filter((o) => o.cls === 0).map((o) => o.y1 - o.y0 + 1).sort((a, b) => a - b);
+      // 遠くに見えるビル群は、1枚で済ませず、小さな建物をたくさん並べる
+      for (const t of told.things) if (BLOCK.test(t.names.join())) {
+        const f = this.frame(scene, t.b); if (f.area < 30) continue; const bh = f.y1 - f.y0 + 1, h = Math.max(L * 0.05, Math.min(bh * 0.55, L * 0.2));
+        send(this.scatter(scene, f.bits, f.x0, f.y0, f.x1, f.y1, () => h, TOWN, true, 40));
+      }
       for (const t of told.things) if (MANY.test(t.names.join())) {
         const k = G / scene.L, x0 = Math.max(0, Math.round(t.b[0] * k)), y0 = Math.max(0, Math.round(t.b[1] * k)), x1 = Math.min(gw - 1, Math.round(t.b[2] * k)), y1 = Math.min(gh - 1, Math.round(t.b[3] * k)), bits = new Uint32Array(WORDS), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (((x - cx) / (x1 - x0 + 1) * 2) ** 4 + ((y - cy) / (y1 - y0 + 1) * 2) ** 4 < 1 && !objects.some((o) => o.cls === 0 && bit(o.bits, y * G + x))) { const i = y * G + x; bits[i >>> 5] |= 1 << (i & 31); }
@@ -423,6 +429,8 @@ export class Engine {
       const r = all[f.no - 1], old = r && pick.get(r); if (!old) continue;
       if (f.act === 'drop') { if (r.cls === 0) continue; pick.delete(r); on({ type: 'gone', order: f.no }); continue; }
       const alts = [old.i, ...(r.alts ?? []).filter((i) => i !== old.i)], i = f.act === 'swap' ? alts[f.to] : old.i; if (i === undefined) continue;
+      // コックの像をコックの絵で描いた、というような面白い見立ては残す
+      if (f.act === 'swap' && r.cls !== 0 && this.lib.folk[old.i]) continue;
       this.lib.used.fill(0);
       const q = { ...r, ...(f.act === 'move' ? this.frame(scene, px(f.box)) : {}), picks: [i], part: undefined, cut: null }, p = this.choose(scene, q); if (!p || (p.i !== i && f.act === 'swap')) continue;
       pick.set(r, p); send(p, f.no, r.say);
@@ -583,6 +591,7 @@ export class Engine {
       const folk = objects.filter((o) => o.cls === 0), inner = (a, b) => { let n = 0; for (let y = Math.max(a.y0, b.y0); y <= Math.min(a.y1, b.y1); y++) for (let x = Math.max(a.x0, b.x0); x <= Math.min(a.x1, b.x1); x++) n += bit(a.bits, y * G + x); return n / a.area; };
       const keep = objects.filter((o) => {
         if (o.say && MANY.test(o.say.names.join())) { if (o.cls !== 0) return false; o.say = null; }
+        if (o.say && BLOCK.test(o.say.names.join()) && o.cls === undefined) return false;
         if (o.cls === undefined && HUMAN.test(o.say.names[o.say.names.length - 1])) o.cls = 0;
         if (o.cls === 0) return true;
         // 空いっぱいの雲や地面など、面と重なる大きな物は描かない
@@ -747,8 +756,11 @@ export class Engine {
   }
   // 面を1枚の素材で塗る指示にする
   texture(s, a) {
-    const L = a.rgb[0] * 0.3 + a.rgb[1] * 0.59 + a.rgb[2] * 0.11, [title, crop, size] = AREAS[a.kind === '空' && L < 60 ? '夜空' : a.kind], i = this.lib.names?.list.indexOf(title) ?? -1;
-    return i < 0 ? null : { i, x: s.gw / 2, y: s.gh / 2, w: s.gw, h: s.gh, rot: 0, flip: 0, clip: a.bits, area: a.area, fill: { crop, size, rgb: a.rgb, kind: a.kind, night: (s.mean ??= dim(s.rgb)) < 55 } };
+    const L = a.rgb[0] * 0.3 + a.rgb[1] * 0.59 + a.rgb[2] * 0.11, [title, crop, size] = AREAS[a.kind === '空' && L < 60 ? '夜空' : a.kind]; let tall = size;
+    // 空は、上下に折り返すと雲が逆さになるので、空の高さいっぱいの1枚にする
+    if (a.kind === '空') { let y = s.gh - 1; while (y > 0) { let on = 0; for (let x = 0; x < s.gw; x += 4) on += bit(a.bits, y * G + x); if (on > s.gw / 16) break; y--; } tall = Math.max(size, ((y + 2) / G) * 1.01); }
+    const i = this.lib.names?.list.indexOf(title) ?? -1;
+    return i < 0 ? null : { i, x: s.gw / 2, y: s.gh / 2, w: s.gw, h: s.gh, rot: 0, flip: 0, clip: a.bits, area: a.area, fill: { crop, size: tall, rgb: a.rgb, kind: a.kind, night: (s.mean ??= dim(s.rgb)) < 55 } };
   }
 
   // 街並みや人混みを、たくさんの絵で奥から手前へ埋める。1枚ずつではなく、数列ごとにまとめて返す
@@ -1027,7 +1039,7 @@ export class Engine {
   // 素材選びのAIに見せる候補。検索語ごとに題名の近い物を集め、対応表の素材と定型の人の絵は後ろに少しだけ足す。
   // from から後ろは「見立て」(形や役割が似た別の物)の候補
   shortlist(things) {
-    const lib = this.lib, list = lib.names.list, scenes = new Set([...Object.values(STAGES).map((g) => g.title), 'シャッター通り']); this.table();
+    const lib = this.lib, list = lib.names.list, scenes = new Set([...Object.values(STAGES).map((g) => g.title), 'シャッター通り', '高層ビル']); this.table();
     const find = (w, live, n, type) => { const v = lib.names.match([w]); return hits(v).filter((i) => v[i] > (type ? 0.07 : 0.14) && !(lib.flag[i] & (FLAG.plain | FLAG.back)) && (live || !lib.folk[i]) && (!type || ((lib.folk[i] || /人|男|女|客|員/.test(list[i])) && !/人形|達|たち|家族|夫婦|カップル|集団|親子|キャラクター/.test(list[i]) && ok(plain(list[i]), type)))).sort((a, b) => v[b] - v[a]).slice(0, n); };
     return things.map((t) => {
       const at = new Set(), human = HUMAN.test(t.names[t.names.length - 1]), live = human || ALIVE.test(t.names.join()), type = t.names[t.names.length - 1];
