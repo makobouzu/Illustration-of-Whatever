@@ -1083,6 +1083,10 @@ export class Engine {
       win = { i, x: r.x0 + bw / 2, y: r.y0 + bh / 2, w: h * lib.aspect[i], h, rot: 0, flip: 0, iou: 1, err: 0, score: 0 };
     }
     if (!win || win.iou < (only ? (r.boxed ? 0.18 : 0.3) : 0.2)) return null;
+    // 人の頭は、画面の上で切れないように下げる。大きすぎるときは少し縮める
+    if (r.cls === 0 && r.say && !r.part && !win.rot && win.y - win.h / 2 < 0 && !/首から下|胴体|足元|足だけ|下半身|手元|脚/.test(r.say.names.join())) {
+      const h = Math.min(win.h, s.gh * 1.15); win.w *= h / win.h; win.h = h; win.y = h / 2 + s.gh * 0.01;
+    }
     win.named = true; win.area = r.area; win.concept = -1; win.cls = r.cls; win.tags = r.tags;
     return win;
   }
