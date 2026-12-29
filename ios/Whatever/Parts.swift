@@ -124,6 +124,37 @@ struct Languages: View {
     }
 }
 
+// カメラを始める前に重ねる窓。写真をAIに送ることにチェックを入れると始められる
+struct Consent: View {
+    let words: Words
+    @Binding var lang: String
+    let agree: () -> Void
+    @State private var checked = false
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.4).ignoresSafeArea()
+            ViewThatFits(in: .vertical) { card; ScrollView { card } }
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Languages(lang: $lang)
+            Text(words.consent).font(.system(size: 16)).lineSpacing(6).fixedSize(horizontal: false, vertical: true)
+            Button { checked.toggle() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: checked ? "checkmark.square.fill" : "square").font(.system(size: 24))
+                    Text(words.consentCheck).font(.system(size: 16, weight: .bold)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityAddTraits(checked ? [.isToggle, .isSelected] : .isToggle)
+            Button(words.start, action: agree).buttonStyle(Wide()).disabled(!checked).opacity(checked ? 1 : 0.3)
+        }
+        .padding(24).frame(maxWidth: 360).background(.white, in: RoundedRectangle(cornerRadius: 16)).padding(24)
+    }
+}
+
 struct About: View {
     let words: Words
     @Binding var lang: String

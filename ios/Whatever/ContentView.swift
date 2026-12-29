@@ -4,6 +4,8 @@ struct ContentView: View {
     let studio: Studio
     let camera: Camera
     @AppStorage("lang") private var stored = Lang.en.rawValue
+    // 写真をAIに送ることへの同意。最初の1回だけ聞く
+    @AppStorage("agreedAI") private var agreed = false
     @Environment(\.scenePhase) private var phase
     @State private var about = false
     @State private var note: String?
@@ -31,20 +33,22 @@ struct ContentView: View {
             .overlay { controls(box.size) }
         }
         .ignoresSafeArea()
+        .disabled(!agreed).accessibilityHidden(!agreed)
         .overlay { if let message { MessageCard(text: message.0, buttons: message.1) } }
+        .overlay { if !agreed { Consent(words: words, lang: $stored) { agreed = true } } }
         .overlay(alignment: .top) { if let note { Plate(text: note).padding(.top, 72).transition(.opacity) } }
         .foregroundStyle(Color.ink)
         .preferredColorScheme(.light)
         .sheet(isPresented: $about) { About(words: words, lang: $stored) }
-        .task {
+        .task(id: agreed) {
             #if DEBUG
             // カメラのないシミュレータで確かめるときだけ、用意した写真を描く
             if let path = ProcessInfo.processInfo.environment["TRY_PHOTO"], let image = UIImage(contentsOfFile: path) { studio.shoot(image, lang: lang); return }
             #endif
-            await camera.start()
+            if agreed { await camera.start() }
         }
         .onChange(of: phase) { _, now in
-            guard studio.mode == .live else { return }
+            guard agreed, studio.mode == .live else { return }
             Task { if now == .active { await camera.start() } else if now == .background { await camera.stop() } }
         }
         .onChange(of: studio.mode) { _, now in UIApplication.shared.isIdleTimerDisabled = now == .work }
@@ -84,11 +88,11 @@ struct ContentView: View {
     @ViewBuilder private func pip(_ size: CGSize) -> some View {
         let image = studio.mode == .done && studio.photo ? studio.thumbs.art : studio.thumbs.photo
         if let image {
-            // 写真の縦横比ぴったりの大きさにして、余白を出さない
-            let ratio = image.size.width / max(1, image.size.height), width = min(size.width * 0.24, size.height * 0.32 * ratio)
+            // 白い枠は写真のすぐ外側に付け、その全体を決めた大きさに収める(先に大きさを決めると、枠だけが伸びる)
             Button { studio.turn(!studio.photo) } label: {
-                Image(uiImage: image).resizable().frame(width: width, height: width / ratio)
+                Image(uiImage: image).resizable().scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 5)).padding(3).background(.white, in: RoundedRectangle(cornerRadius: 8))
+                    .frame(maxWidth: size.width * 0.24, maxHeight: size.height * 0.32, alignment: .bottomLeading)
             }
             .buttonStyle(.plain).disabled(studio.mode != .done).accessibilityLabel(studio.photo ? words.showArt : words.showPhoto)
         }
@@ -115,7 +119,7 @@ struct ContentView: View {
             let text = trouble == .busy ? words.busy : trouble == .photo ? words.photo : words.broken
             return (text, [(words.redo, { studio.again() }), (words.back, back)])
         }
-        if studio.mode == .live, camera.denied {
+        if agreed, studio.mode == .live, camera.denied {
             return (words.denied, [(words.settings, { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } })])
         }
         return nil

@@ -9,7 +9,10 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-15, macos-26] }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -23,16 +26,16 @@ jobs:
           curl -sfL -A 'whatever-ci (github.com/makobouzu)' -o "$RUNNER_TEMP/photo.jpg" 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/A_standard_living_room_in_Accra.jpg/1280px-A_standard_living_room_in_Accra.jpg'
           # 縦長の画面に合わせて切る
           sips --cropToHeightWidth 850 392 "$RUNNER_TEMP/photo.jpg" >/dev/null
-          D=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print(next(d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if d['name'].startswith('iPhone 16')))")
+          D=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print(next(d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if d['name'].startswith('iPhone 1')))")
           xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b >/dev/null
           xcrun simctl install "$D" build/Build/Products/Debug-iphonesimulator/Whatever.app
           mkdir -p shots
           xcrun simctl launch "$D" com.makobouzu.illustration-of-whatever -lang ja; sleep 8; xcrun simctl io "$D" screenshot shots/0.png
           xcrun simctl terminate "$D" com.makobouzu.illustration-of-whatever
-          SIMCTL_CHILD_TRY_PHOTO="$RUNNER_TEMP/photo.jpg" xcrun simctl launch "$D" com.makobouzu.illustration-of-whatever -lang ja
+          SIMCTL_CHILD_TRY_PHOTO="$RUNNER_TEMP/photo.jpg" xcrun simctl launch "$D" com.makobouzu.illustration-of-whatever -lang ja -agreedAI YES
           for i in 1 2 3 4 5 6 7; do sleep 20; xcrun simctl io "$D" screenshot shots/$i.png; done
           xcrun simctl spawn "$D" log show --last 4m --style compact --predicate 'process == "Whatever"' 2>/dev/null | grep -iE "error|fault|crash" | tail -40 > shots/log.txt || true
           ls -la ~/Library/Logs/DiagnosticReports 2>/dev/null | tail -3
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: shots, path: shots, retention-days: 3 }
+        with: { name: 'shots-${{ matrix.os }}', path: shots, retention-days: 3 }

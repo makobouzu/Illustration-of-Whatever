@@ -65,7 +65,8 @@ final class Studio: NSObject {
         guard let data = image.jpegData(compressionQuality: 0.92) else { trouble = .photo; return }
         files.photo = data
         self.lang = lang
-        thumbs = (image.preparingThumbnail(of: CGSize(width: image.size.width / 4, height: image.size.height / 4)), nil)
+        let small = CGSize(width: (image.size.width / 4).rounded(), height: (image.size.height / 4).rounded())
+        thumbs = (UIGraphicsImageRenderer(size: small).image { _ in image.draw(in: CGRect(origin: .zero, size: small)) }, nil)
         begin()
     }
 
