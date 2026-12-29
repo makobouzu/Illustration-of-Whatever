@@ -8,6 +8,7 @@ import { AREAS, WEAR, STRETCH, FLAT, SIDE } from './areas.js';
 import { STAGES } from './stages.js';
 import { LIST, GROUPS, WEIGHT, HINT } from './tags.js';
 import { aim } from './eye.js';
+import { hex, same } from './dye.js';
 
 export const G = 256; // 領域と見比べに使う格子の長辺
 export const T = 12; // 素材の縮図の一辺
@@ -95,7 +96,7 @@ const areas0 = (r) => r.strict; // 同じ人の絵を並べない
 // 題名の性別と年代が、説明と食い違わないか
 const ok = (title, type) => { const F = /女|婆/.test(type), kid = /子$|赤/.test(type), old = /爺|婆/.test(type), f = /女|おばさん|婆|ばあ|母|メイド/.test(title), m = /男|おじさん|爺|じい|父/.test(title); return !(F && m && !f) && !(!F && f && !m) && !(!kid && /の子|少年|少女|子供|赤ちゃん|小学生/.test(title)) && !(!old && /爺|婆|じい|ばあ|老人|高齢/.test(title)); };
 const fits = (title, type) => { const f = /女|おばさん|婆/.test(title), old = /爺|婆/.test(title), kid = /子|少年|少女/.test(title), F = /女|婆/.test(type); return f === F && old === /爺|婆/.test(type) && kid === /子$/.test(type); };
-const LOW = new Set(['道路', '石畳', 'タイル', '芝生', '土', '砂', '水', '雪', '木の床', '砂利', '畳', 'カーペットの床']); // 地面や床。上へは広がりにくくする
+const LOW = new Set(['道路', '石畳', 'タイル', '芝生', '土', '砂', '水', '雪', '木の床', '砂利', '畳', 'カーペットの床', '歩道']); // 地面や床。上へは広がりにくくする
 const BABY = LIST.findIndex((t) => t.en === 'a person holding a baby or a pet');
 const BANDS = [[0, 0.17], [0.42, 0.67], [0.7, 0.95]];
 
@@ -424,7 +425,7 @@ export class Engine {
 
   out(p, s) {
     const k = s.L / G;
-    return { i: p.i, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k, rot: p.rot, flip: p.flip, layer: p.layer, order: p.order ?? 0, named: !!p.named, area: p.area || 0, cls: p.cls, tags: p.tags, part: p.part, cut: p.cut ?? null, lean: p.lean ? { x: p.lean.x * k, y: p.lean.y * k } : null, fill: p.fill ?? null, en: p.en, clip: p.clip ? { bits: p.clip, w: s.gw, h: s.gh } : null };
+    return { i: p.i, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k, rot: p.rot, flip: p.flip, layer: p.layer, order: p.order ?? 0, named: !!p.named, area: p.area || 0, cls: p.cls, tags: p.tags, part: p.part, cut: p.cut ?? null, dye: p.dye ?? null, lean: p.lean ? { x: p.lean.x * k, y: p.lean.y * k } : null, fill: p.fill ?? null, en: p.en, clip: p.clip ? { bits: p.clip, w: s.gw, h: s.gh } : null };
   }
 
   // 写真の中の囲み(px)を、格子の上の領域にする
@@ -782,6 +783,12 @@ export class Engine {
       for (let x = 0; x < s.gw; x++) for (let y = wide; y < s.gh; y++) if (floor(own[y * G + x]) && room(own[(y - 1) * G + x])) for (let t = 1; t <= wide; t++) { const i = (y - t) * G + x; bits[i >>> 5] |= 1 << (i & 31); area++; }
       if (area > 30) out.push({ kind: '幅木', side: SIDE.front, v: null, bits, area, rgb: [122, 82, 52] });
     }
+    // 歩道と車道の境には、縁石を入れる
+    if (areas.some((a) => a.kind === '歩道') && areas.some((a) => a.kind === '道路')) {
+      const bits = new Uint32Array(WORDS); let area = 0; const wide = Math.max(2, Math.round(Math.max(s.gw, s.gh) * 0.012)), is = (x, y, k) => x >= 0 && y >= 0 && x < s.gw && y < s.gh && areas[own[y * G + x]]?.kind === k;
+      for (let y = 0; y < s.gh; y++) for (let x = 0; x < s.gw; x++) { if (!is(x, y, '歩道')) continue; let near = false; for (let t = 1; t <= wide && !near; t++) near = is(x, y + t, '道路') || is(x + t, y, '道路') || is(x - t, y, '道路') || is(x, y - Math.ceil(t / 2), '道路'); if (near) { const i = y * G + x; bits[i >>> 5] |= 1 << (i & 31); area++; } }
+      if (area > 30) out.push({ kind: '縁石', side: SIDE.front, v: null, bits, area, rgb: [206, 206, 200] });
+    }
     return out;
   }
   // 壁の輪郭の左右で高さが違えば、そこから壁の向きと消失点を計算する。画面の端で切れている壁は、AIの答えに任せる
@@ -811,7 +818,7 @@ export class Engine {
     // 空は、上下に折り返すと雲が逆さになるので、空の高さいっぱいの1枚にする
     if (a.kind === '空') { let y = s.gh - 1; while (y > 0) { let on = 0; for (let x = 0; x < s.gw; x += 4) on += bit(a.bits, y * G + x); if (on > s.gw / 16) break; y--; } tall = Math.max(size, ((y + 2) / G) * 1.01); }
     const i = this.lib.names?.list.indexOf(title) ?? -1;
-    return i < 0 ? null : { i, x: s.gw / 2, y: s.gh / 2, w: s.gw, h: s.gh, rot: 0, flip: 0, clip: a.bits, area: a.area, fill: { crop, size: tall, rgb: a.kind === '幅木' ? [122, 82, 52] : a.rgb.map((c) => (a.side === SIDE.top ? c + (255 - c) * 0.24 : c * (LIGHTING[a.side] ?? 1))), kind: a.kind, side: a.side ?? SIDE.front, v: this.point(a), night: (s.mean ??= dim(s.rgb)) < 55 } };
+    return i < 0 ? null : { i, x: s.gw / 2, y: s.gh / 2, w: s.gw, h: s.gh, rot: 0, flip: 0, clip: a.bits, area: a.area, fill: { crop, size: tall, rgb: a.kind === '幅木' || a.kind === '縁石' ? a.rgb : a.rgb.map((c) => (a.side === SIDE.top ? c + (255 - c) * 0.24 : c * (LIGHTING[a.side] ?? 1))), kind: a.kind, side: a.side ?? SIDE.front, v: this.point(a), night: (s.mean ??= dim(s.rgb)) < 55 } };
   }
 
   // 街並みや人混みを、たくさんの絵で奥から手前へ埋める。1枚ずつではなく、数列ごとにまとめて返す
@@ -1059,7 +1066,7 @@ export class Engine {
         const c = this.cover(s, r, pool); if (c) return { ...c, named: true, cls: r.cls }; }
     }
     // 一部だけ写っている建物は、素材の建物も大きくして、同じように画面の外へはみ出させる
-    if (only && r.box && r.cls !== 0 && HOUSE.test(r.say?.names[r.say.names.length - 1] ?? '')) { const p = this.beyond(s, r, only); if (p) return p; }
+    if (only && r.box && r.cls !== 0 && HOUSE.test(r.say?.names[r.say.names.length - 1] ?? '')) { const p = this.beyond(s, r, only); if (p) { p.dye = this.ink(r, p.i); return p; } }
     const stretch = only && r.say && STRETCH.test(r.say.names.join());
     let win = null;
     for (const i of top) {
@@ -1087,7 +1094,7 @@ export class Engine {
     if (r.cls === 0 && r.say && !r.part && !win.rot && win.y - win.h / 2 < 0 && !/首から下|胴体|足元|足だけ|下半身|手元|脚/.test(r.say.names.join())) {
       const h = Math.min(win.h, s.gh * 1.15); win.w *= h / win.h; win.h = h; win.y = h / 2 + s.gh * 0.01;
     }
-    win.named = true; win.area = r.area; win.concept = -1; win.cls = r.cls; win.tags = r.tags;
+    win.dye = this.ink(r, win.i); win.named = true; win.area = r.area; win.concept = -1; win.cls = r.cls; win.tags = r.tags;
     return win;
   }
 
@@ -1104,7 +1111,7 @@ export class Engine {
       // 背景ごと四角く描かれた絵は、四角い物にだけ使う
       const square = STRETCH.test(t.names.join()), harsh = HARSH.test(t.names.join() + t.look), fit = (i) => (square || (eye ? eye.range[i] !== 's' : lib.fill[i] < 0.9 || lib.aspect[i] < 0.75)) && (harsh || !HARSH.test(list[i])) && !scenes.has(plain(list[i])) && !/背景素材/.test(list[i]);
       // 向きと姿勢の合い具合。1人の人には、1人だけ描かれた絵を選ぶ
-      const extra = (i) => (eye ? eye.turn(i, want, lib.flag[i] & FLAG.letter) * (human ? 0.22 : 0.12) + (live ? eye.act(i, t.pose) * 0.2 : 0) + (human && eye.count[i] > 1 ? -0.5 : 0) + (whole && 'uh'.includes(eye.range[i]) ? (whole > 0 ? -0.5 : 0.1) : 0) : 0);
+      const extra = (i) => (eye ? eye.turn(i, want, lib.flag[i] & FLAG.letter) * (human ? 0.22 : 0.12) + (live ? eye.act(i, t.pose) * 0.2 : 0) + (human && eye.count[i] > 1 ? -0.5 : 0) + (human && /女|婆/.test(type) && !/女|婆|ばあ|おばさん|母|スカート|ワンピース|ボブ|ロング|ポニー|お団子/.test(list[i] + eye.look[i]) ? -0.35 : 0) + (whole && 'uh'.includes(eye.range[i]) ? (whole > 0 ? -0.5 : 0.1) : 0) : 0);
       const said = eye ? eye.find([t.names[0], ...(t.search ?? []), ...String(t.look ?? '').split(/[、,。\s]/)]) : null;
       if (!human) { const l = []; for (const w of [...new Set([t.kind, ...t.names])]) for (const k of KINDS[w] ?? []) for (const i of this.titles.get(k) ?? []) if (!l.includes(i)) l.push(i); l.slice(0, 16).map((i, k) => [i, extra(i) - k * 0.02]).sort((a, b) => b[1] - a[1]).slice(0, 10).forEach(([i]) => at.add(i)); }
       // 人は種類の名前(男性など)では探さない。動作や持ち物の言葉で探す
@@ -1125,6 +1132,12 @@ export class Engine {
     });
   }
 
+  // 写真の物の色に染めるための指定。人は1人だけ描かれた絵の服を、物は同じ種類どうしのときだけ全体を染める
+  ink(r, i) {
+    const lib = this.lib, t = r.say, eye = lib.eye; if (!t?.color?.length || !eye) return null; const to = t.color.map(hex), title = plain(lib.names.list[i]); if (!to[0]) return null;
+    if (r.cls === 0) return eye.count[i] === 1 && 'au'.includes(eye.range[i]) && !/警察|警備|消防|サンタ|コック|料理人|僧|着物|浴衣|力士|王様|幽霊|救急|ナース|看護|人体|水着|裸/.test(title) && !/木|ベンチ|ソファ|植|車|自転車|背景/.test(eye.look[i]) ? { to, folk: eye.range[i] === 'u' ? 0.6 : 0.42 } : null;
+    return !(lib.flag[i] & FLAG.letter) && same(t.names[t.names.length - 1] + (t.kind ?? ''), title) ? { to: [to[0]], folk: 0 } : null;
+  }
   // 素材の主な色の名前。題名には色が書かれていないので、素材選びのAIに添えて渡す
   hue(i) {
     const lib = this.lib, n = new Map(); if (!lib.op) return '';

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TEXT } from './text';
 import { tint, plane } from '../public/engine/areas.js';
+import { dye } from '../public/engine/dye.js';
 
 const LONG = 1024, OUT = 1920;
 const TEST = typeof location !== 'undefined' && location.search.includes('src='); // 試し用の写真のときだけ、AIの答えをサーバーの記録に残す
@@ -46,6 +47,12 @@ function tile(img, { crop: [a, b, c, d], size, rgb, kind, night, side, v }, long
   const h = Math.round(size * long), w = Math.round((h * sw) / sh), two = Object.assign(document.createElement('canvas'), { width: w * 2, height: h * 2 }), t = two.getContext('2d');
   t.imageSmoothingQuality = 'high'; for (const x of [0, 1]) for (const y of [0, 1]) { t.setTransform(x ? -1 : 1, 0, 0, y ? -1 : 1, x ? w * 2 : 0, y ? h * 2 : 0); t.drawImage(one, 0, 0, w, h); }
   return two;
+}
+
+// 素材を、写真の物の色に染めた1枚にする
+function inked(img, { to, folk }) {
+  const w = img.naturalWidth, h = img.naturalHeight, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  const px = g.getImageData(0, 0, w, h); if (!dye(px.data, w, h, to, folk)) return img; g.putImageData(px, 0, 0); return Object.assign(c, { naturalWidth: w, naturalHeight: h, src: img.src });
 }
 
 // 「それ」のところに、見つけた物の名前を1文字ずつ入れては消す。文字は React を通さず直接書き換える
@@ -157,8 +164,9 @@ export default function Whatever() {
     // 街並みや人混みは、数列ぶんをまとめて1枚として重ねる
     const im = p.group ? Promise.all(p.group.map((q) => image(q.i))) : image(p.i);
     chain.current = chain.current.then(async () => {
-      const i = await im, c = canvas.current;
+      let i = await im; const c = canvas.current;
       if (id !== job.current || !i || !c) return;
+      if (p.dye && !p.group && !p.fill) i = inked(i, p.dye);
       const k = OUT / LONG; if (instead) erase(instead, true);
       if (title) { const h = { ja: title.replace(/の?イラスト/g, ''), en: p.en, x: (p.x * k) / c.width, y: (p.y * k) / c.height, w: (p.w * k) / c.width, h: (p.h * k) / c.height, z: p.order }; hits.current.push(h); if (p.layer === 2) setTag(h); }
       if (p.group) {
@@ -178,7 +186,7 @@ export default function Whatever() {
         g.globalCompositeOperation = 'destination-in'; g.imageSmoothingQuality = 'high'; g.drawImage(stencil(p.clip), 0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over';
         draw = Object.assign((g) => g.drawImage(to, 0, 0), { to });
       }
-      await settle(draw, p, id); if (title) await new Promise((r) => setTimeout(r, 120)); // 題名を読む間
+      await settle(draw, p, id); if (title) await new Promise((r) => setTimeout(r, 70)); // 題名を読む間
       if (id !== job.current) return;
       setNow(i.src);
     }).catch((e) => console.warn('piece', e)); // 1枚の失敗で、残りを止めない
@@ -219,7 +227,7 @@ export default function Whatever() {
     const [under, over] = (spare.current ??= [sheet(c), sheet(c)]);
     for (const [o, l] of [[under, all.slice(0, at)], [over, all.slice(at)]]) { if (o.width !== c.width || o.height !== c.height) { o.width = c.width; o.height = c.height; } const u = o.getContext('2d'); u.clearRect(0, 0, o.width, o.height); l.forEach((q) => q.draw(u)); }
     all.splice(at, 0, { z, draw });
-    const from = performance.now(), last = matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : p.clip ? 420 : 180;
+    const from = performance.now(), last = matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : p.clip ? 300 : 150;
     for (;;) {
       const f = last ? Math.min(1, (performance.now() - from) / last) : 1; if (id !== job.current) return;
       g.clearRect(0, 0, c.width, c.height); g.drawImage(under, 0, 0); g.globalAlpha = f; draw(g); g.globalAlpha = 1; g.drawImage(over, 0, 0);
