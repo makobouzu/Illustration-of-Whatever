@@ -26,14 +26,14 @@ struct Sign: Shape {
 // 左下の小さな写真。大きさは、画面の幅の24%か高さの32%に収まる方。白い枠はその外側に付ける
 struct Small: View {
     let image: UIImage
-    let room: CGSize
-    var body: some View {
+    let size: CGSize
+    static func fit(_ image: UIImage, _ room: CGSize) -> CGSize {
         let ratio = max(0.1, image.size.width / max(1, image.size.height)), width = max(24, min(room.width * 0.24, room.height * 0.32 * ratio))
-        Image(uiImage: image).resizable().frame(width: width, height: width / ratio)
+        return CGSize(width: width, height: width / ratio)
+    }
+    var body: some View {
+        Image(uiImage: image).resizable().frame(width: size.width, height: size.height)
             .clipShape(RoundedRectangle(cornerRadius: 5)).padding(3).background(Color.white, in: RoundedRectangle(cornerRadius: 8))
-            #if DEBUG
-            .background(GeometryReader { g in Color.clear.onAppear { NSLog("PIP small frame=\(g.frame(in: .global)) width=\(width) ratio=\(ratio)") }.onDisappear { NSLog("PIP small gone") } })
-            #endif
     }
 }
 
@@ -234,12 +234,3 @@ struct About: View {
     }
     private func link(_ title: String, _ url: String) -> some View { Link(destination: URL(string: url)!) { Text(title).underline().frame(minHeight: 32) } }
 }
-
-#if DEBUG
-struct Mount: ViewModifier {
-    let name: String
-    func body(content: Content) -> some View {
-        content.background(GeometryReader { g in Color.clear.onAppear { NSLog("PIP mount \(name) \(g.frame(in: .global))") }.onDisappear { NSLog("PIP gone \(name)") } })
-    }
-}
-#endif

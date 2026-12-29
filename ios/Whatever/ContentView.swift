@@ -28,10 +28,7 @@ struct ContentView: View {
                         .accessibilityHidden(true)
                 }
                 if studio.mode != .live, !studio.photo, studio.trouble == nil { caption(in: box.size) }
-                #if DEBUG
-                if studio.mode != .live { pip(box.size).modifier(Mount(name: "V4 zstack-func")).position(x: 80, y: 300) }
-                if studio.mode != .live, let p = studio.tiny { Small(image: p, room: box.size).modifier(Mount(name: "V5 zstack-tiny")).position(x: 200, y: 300) }
-                #endif
+                if studio.mode != .live { pip(box.size) }
             }
             .frame(width: box.size.width, height: box.size.height)
             .overlay { controls(box.size) }
@@ -58,10 +55,11 @@ struct ContentView: View {
         .onChange(of: studio.mode) { _, now in UIApplication.shared.isIdleTimerDisabled = now == .work }
     }
 
-    // 上の列、下の列、小さな写真
+    private var safe: UIEdgeInsets { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets }.first ?? .zero }
+
+    // 上の列と下の列
     private func controls(_ size: CGSize) -> some View {
-        let safe = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets }.first ?? .zero
-        return ZStack {
+        ZStack {
             VStack {
                 HStack(spacing: 8) {
                     if studio.mode != .live {
@@ -87,30 +85,19 @@ struct ContentView: View {
             .padding(.horizontal, 16)
             .padding(.top, safe.top + 8)
             .padding(.bottom, max(24, safe.bottom + 8))
-            #if DEBUG
-            .overlay(alignment: .leading) { if studio.mode != .live { Text("V1").modifier(Mount(name: "V1 overlay-text")) } }
-            .overlay(alignment: .trailing) { if let p = studio.thumbs.photo { Small(image: p, room: size).modifier(Mount(name: "V2 overlay-tuple")) } }
-            .overlay(alignment: .bottomTrailing) { if let p = studio.tiny { Image(uiImage: p).resizable().frame(width: 60, height: 120).modifier(Mount(name: "V3 overlay-tiny")) } }
-            #endif
-            .overlay(alignment: .bottomLeading) { if studio.mode != .live { pip(size).padding(.leading, 16).padding(.bottom, max(24, safe.bottom + 8)) } }
         }
     }
 
+    // 左下の小さな写真。端に寄せて余白を付ける書き方だと iOS 26 で出ないので、置く場所を数で決める
     @ViewBuilder private func pip(_ size: CGSize) -> some View {
-        #if DEBUG
-        let _ = NSLog("PIP pip mode=\(studio.mode) photo=\(String(describing: studio.thumbs.photo?.size)) art=\(String(describing: studio.thumbs.art?.size)) size=\(size)")
-        #endif
-        let image = studio.mode == .done && studio.photo ? studio.thumbs.art : studio.thumbs.photo
-        #if DEBUG
-        let _ = NSLog("PIP image=\(String(describing: image?.size))")
-        #endif
-        if let image {
+        if let image = studio.mode == .done && studio.photo ? studio.thumbs.art : studio.thumbs.photo {
+            let small = Small.fit(image, size), at = CGPoint(x: 16 + small.width / 2 + 3, y: size.height - max(24, safe.bottom + 8) - small.height / 2 - 3)
             // 描いている間は見せるだけ、できあがったら押して切り替えられる(Web版と同じ)
             if studio.mode == .done {
-                Button { studio.turn(!studio.photo) } label: { Small(image: image, room: size) }
-                    .buttonStyle(Press()).accessibilityLabel(studio.photo ? words.showArt : words.showPhoto)
+                Button { studio.turn(!studio.photo) } label: { Small(image: image, size: small) }
+                    .buttonStyle(Press()).accessibilityLabel(studio.photo ? words.showArt : words.showPhoto).position(at)
             } else {
-                Small(image: image, room: size).accessibilityHidden(true)
+                Small(image: image, size: small).accessibilityHidden(true).position(at)
             }
         }
     }
