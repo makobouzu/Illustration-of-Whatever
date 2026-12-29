@@ -350,14 +350,14 @@ export class Engine {
     // 説明があるときは、足元が下にある物ほど手前に置く。大きな物の中に収まっている物(建物の看板など)は、その手前にする
     if (areas) {
       const h = scene.gh, z = new Map(all.map((o) => [o, (o.y1 > h - 3 ? h + o.area / (gw * gh) : o.y1) + (o.say?.depth ? (o.say.depth - 5) * h * 0.12 : (o.y1 / h - 0.5) * h * 0.6)])), box = (o) => (o.x1 - o.x0 + 1) * (o.y1 - o.y0 + 1);
-      for (let t = 0; t < 3; t++) for (const a of all) for (const b of all) { if (a === b || box(a) > box(b) * 0.6) continue; const x = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1, y = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1; if (x > 0 && y > 0 && x * y > box(a) * 0.75 && !(b.cls === 0 || (b.cls > 0 && b.cls < 9)) && z.get(a) <= z.get(b)) z.set(a, z.get(b) + 0.01); }
+      for (let t = 0; t < 3; t++) for (const a of all) for (const b of all) { if (a === b || box(a) > box(b) * 0.6) continue; const x = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1, y = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1; if (x > 0 && y > 0 && x * y > box(a) * 0.75 && !(b.cls === 0 || (b.cls > 0 && b.cls < 9)) && !(b.say && !STRETCH.test(b.say.names.join())) && (a.say?.depth ?? 5) >= (b.say?.depth ?? 5) - 1 && z.get(a) <= z.get(b)) z.set(a, z.get(b) + 0.01); }
       all.sort((a, b) => z.get(a) - z.get(b));
     }
     // 人は、一緒に写っている物ごと描かれた絵を優先して先に決める。手に持った物は、その絵に任せて重ねない
     const pick = new Map(), folks = [];
     for (const r of [...all].sort((a, b) => (a.cls === 0 ? 0 : 1) - (b.cls === 0 ? 0 : 1) || (areas ? b.area - a.area : 0))) {
       const p = this.choose(scene, r); if (!p) continue;
-      if (r.cls > 0 && this.held(p, r, folks, gh)) continue;
+      if (r.cls > 0 && !(r.strict && r.area > gw * gh * 0.03) && this.held(p, r, folks, gh)) continue;
       if (r.cls === 0 && !r.part) folks.push([p, r]);
       this.lib.used[p.i]++; pick.set(r, p);
       // 決まった物から順に見せる。重なりの順番は order で伝える
@@ -509,6 +509,8 @@ export class Engine {
         if (o.say && MANY.test(o.say.names.join())) { if (o.cls !== 0) return false; o.say = null; }
         if (o.cls === undefined && HUMAN.test(o.say.names[o.say.names.length - 1])) o.cls = 0;
         if (o.cls === 0) return true;
+        // 空いっぱいの雲や地面など、面と重なる大きな物は描かない
+        if (o.say && (AREAS[o.say.names[o.say.names.length - 1]] || /^(空|雲|曇り空|地面|床|壁|天井|道|水たまり|日差し|影)$/.test(o.say.names[o.say.names.length - 1])) && o.area > total * 0.08) return false;
         if (!o.say) return o.p >= 0.6 && (KINDS[COCO[o.cls]] || told.things.some((t) => t.cls === o.cls)) && !(o.cls > 23 && o.cls < 29) && !folk.some((q) => inner(o, q) > 0.7) && !more.some((f) => f.area > o.area && inner(o, f) > 0.8);
         return !(WEAR.test(o.say.names[o.say.names.length - 1]) && folk.some((q) => q.area > o.area && inner(o, q) > 0.6));
       });
@@ -612,7 +614,7 @@ export class Engine {
     // 細かい島をならす
     for (let t = 0; t < 5; t++) { const old = own.slice(), n = new Uint8Array(areas.length); for (let y = 0; y < s.gh; y++) for (let x = 0; x < s.gw; x++) { n.fill(0); let b = Math.max(0, old[y * G + x]); for (let v = Math.max(0, y - 3); v <= Math.min(s.gh - 1, y + 3); v++) for (let u = Math.max(0, x - 3); u <= Math.min(s.gw - 1, x + 3); u++) { const k = old[v * G + u]; if (k >= 0 && ++n[k] > n[b]) b = k; } own[y * G + x] = b; } }
     // 1つの面の中で、まとまった形で明るさの違う所を、別の面に分ける
-    const told0 = areas.length; planes.sort((a, b) => b.v - a.v);
+    const told0 = areas.length, outside = areas.some((a) => ['芝生', '土', '砂', '道路', '石畳', '森', '水', '雪'].includes(a.kind)) && !areas.some((a) => a.kind === '空'); planes.sort((a, b) => b.v - a.v);
     for (const f of planes) {
       if (areas.length > told0 + 3) break;
       const n = new Map(), inn = new Map(), rest = new Map(), add = (m, k, i) => { const v = m.get(k) ?? [0, 0, 0, 0]; for (let c = 0; c < 3; c++) v[c] += s.lab[i * 3 + c]; v[3]++; m.set(k, v); }; let all = 0;
@@ -622,7 +624,8 @@ export class Engine {
       if (Math.hypot(a[0] / a[3] - b[0] / b[3], a[1] / a[3] - b[1] / b[3], a[2] / a[3] - b[2] / b[3]) < 7) continue;
       // 形がいびつな所は分けない
       if (f.area / ((f.x1 - f.x0 + 1) * (f.y1 - f.y0 + 1)) < 0.45) continue;
-      areas.push({ kind: areas[k].kind }); for (let i = 0; i < N; i++) if (own[i] === k && bit(f.bits, i)) own[i] = areas.length - 1;
+      // 外の写真で、上の端に接するとても明るい所は空とみなす
+      const sky = outside && f.y0 < 3 && s.gw && a[0] / a[3] > 82; areas.push({ kind: sky ? '空' : areas[k].kind }); for (let i = 0; i < N; i++) if (own[i] === k && bit(f.bits, i)) own[i] = areas.length - 1;
     }
     areas.forEach((a, k) => {
       const bits = new Uint32Array(WORDS), px = [[], [], []]; let area = 0;
@@ -866,6 +869,11 @@ export class Engine {
       if (area > 30) return this.choose(s, { ...r, bits, area, x0, y0, x1, y1, edge: null, boxed: true });
     }
     if (only && r.cls === 0 && !r.free && (!win || win.iou < 0.3)) return this.choose(s, { ...r, free: true, picks: null });
+    // 選ばれた素材は必ず置く。形が合わせられないときは、囲みに収まる大きさで真ん中に置く
+    if (r.boxed && r.picks?.length && r.cls !== 0 && (!win || win.iou < 0.18)) {
+      const i = r.picks[0], bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, h = Math.min(bh * 1.2, (bw * 1.1) / lib.aspect[i]);
+      win = { i, x: r.x0 + bw / 2, y: r.y0 + bh / 2, w: h * lib.aspect[i], h, rot: 0, flip: 0, iou: 1, err: 0, score: 0 };
+    }
     if (!win || win.iou < (only ? (r.boxed ? 0.18 : 0.3) : 0.2)) return null;
     win.named = true; win.area = r.area; win.concept = -1; win.cls = r.cls; win.tags = r.tags;
     return win;
@@ -879,11 +887,13 @@ export class Engine {
     return things.map((t) => {
       const at = new Set(), human = HUMAN.test(t.names[t.names.length - 1]), live = human || ALIVE.test(t.names.join()), type = t.names[t.names.length - 1];
       if (!human) for (const w of [...new Set([t.kind, ...t.names])]) for (const k of KINDS[w] ?? []) for (const i of this.titles.get(k) ?? []) if (at.size < 10) at.add(i);
+      // 背景ごと四角く描かれた絵は、四角い物にだけ使う
+      const square = STRETCH.test(t.names.join()), fit = (i) => square || lib.fill[i] < 0.9 || lib.aspect[i] < 0.75;
       // 人は種類の名前(男性など)では探さない。動作や持ち物の言葉で探す
-      const lists = [...new Set([t.names[0], ...(t.search ?? []), ...(human ? [] : [type])])].map((w) => find(w, live, 8, human ? type : null));
+      const lists = [...new Set([t.names[0], ...(t.search ?? []), ...(human ? [] : [type])])].map((w) => find(w, live, 12, human ? type : null).filter(fit).slice(0, 8));
       for (let k = 0; k < 8 && at.size < 22; k++) for (const l of lists) if (l[k] !== undefined && at.size < 22) at.add(l[k]);
-      if (human) { let n = 0; list.forEach((s, i) => { if (n < 5 && (t.facing === 'back' ? BACKS : CROWD).test(plain(s)) && !(lib.flag[i] & FLAG.plain) && fits(plain(s), type)) { n++; at.add(i); } }); }
-      const from = at.size; if (!human) for (const w of t.like ?? []) for (const i of find(w, false, 3)) at.add(i);
+      if (human) { let n = t.facing === 'back' ? 2 : at.size > 7 ? 5 : 1; list.forEach((s, i) => { if (n < 5 && (t.facing === 'back' ? BACKS : CROWD).test(plain(s)) && !(lib.flag[i] & FLAG.plain) && fits(plain(s), type)) { n++; at.add(i); } }); }
+      const from = at.size; if (!human) for (const w of t.like ?? []) for (const i of find(w, false, 6).filter(fit).slice(0, 3)) at.add(i);
       return { at: [...at], from: at.size > from ? from : -1 };
     });
   }
@@ -950,8 +960,8 @@ export class Engine {
     const lib = this.lib, bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, asp = (lib.aspect[i] / (cut ? cut[1] - cut[0] : 1)) * wide, v0 = cut ? cut[0] : 0, vh = cut ? cut[1] - cut[0] : 1;
     const cx = r.x0 + bw / 2, cy = r.y0 + bh / 2;
     const hc = Math.min(bh, bw / asp), hv = Math.max(bh, bw / asp);
-    const cutB = r.y1 > s.gh - 3, cutT = r.y0 < 2, cutL = r.x0 < 2, cutR = r.x1 > s.gw - 3, tilt = r.strict && !LOOSE.has(r.cls) ? 0 : r.cls === undefined ? 1 : r.cls < 14 || (r.cls > 55 && r.cls < 63) || r.cls === 68 || r.cls === 72 ? 0 : 0.5;
-    const e = this.edges(s, r), free = ((r.cls === undefined && !r.strict) || LOOSE.has(r.cls)) && !(lib.flag[i] & (FLAG.letter | FLAG.human | FLAG.group));
+    const cutB = r.y1 > s.gh - 3, cutT = r.y0 < 2, cutL = r.x0 < 2, cutR = r.x1 > s.gw - 3, tilt = r.strict ? 0 : r.cls === undefined ? 1 : r.cls < 14 || (r.cls > 55 && r.cls < 63) || r.cls === 68 || r.cls === 72 ? 0 : 0.5;
+    const e = this.edges(s, r), free = ((r.cls === undefined && !r.strict) || (LOOSE.has(r.cls) && (!r.strict || r.area < s.gw * s.gh * 0.03))) && !(lib.flag[i] & (FLAG.letter | FLAG.human | FLAG.group));
     // 顔が左右のどちらを向いているか分かっていれば、逆を向く置き方は減点する
     const way = r.dir && lib.note ? r.dir * Math.max(-1, Math.min(1, lib.note[i] / 35)) : 0, facing = way ? way * 0.22 : r.look && Math.abs(lib.look[i]) > 0.03 ? r.look * Math.sign(lib.look[i]) * 0.12 : 0;
     // 左右を裏返すのは、向きのある生き物と乗り物だけ。看板などの文字が裏返るのを防ぐ

@@ -13,13 +13,13 @@ export const AREAS = {
 export const WEAR = /リュック|ランドセル|バッグ|鞄|かばん|カバン|帽子|キャップ|眼鏡|メガネ|サングラス|マスク|靴|スニーカー|服|コート|ジャケット|シャツ|ズボン|スカート|マフラー|スマホ|スマートフォン|携帯|イヤホン|ヘッドホン|腕時計|ネクタイ/;
 // 縦横の比を少し変えても、おかしく見えない物
 export const STRETCH = /ビル|建物|店|家|マンション|アパート|看板|標識|シャッター|窓|ドア|扉|戸|塀|フェンス|柵|門|橋|屋根|幕|テント|モニ|テレビ|ディスプレイ|画面|旗|のぼり|机|テーブル|棚|ポスター|額|カーテン|布団|ベッド|階段|山|丘|生け?垣|植え込み|低木|駅|プランター|手すり/;
-const KEEP = new Set(['水', '芝生', '森']);
+const KEEP = { 水: 0.7, 芝生: 0.7, 森: 0.7, 空: 0.5 };
 // 素材の色を、写真の面の色へ寄せる。明暗の模様は残し、色味は控えめにする
 export function tint(d, from, to, kind) {
   // 水や草や森は、写真の色に寄せすぎると何か分からなくなるので、素材らしい色味を残す。暗さは写真に合わせる
-  if (KEEP.has(kind)) { const l = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, a = l(from), b = l(to), y = b < 60 ? b : b * 0.7 + a * 0.3; to = to.map((v, c) => y + ((v - b) * 0.3 + (from[c] - a) * 0.7) * Math.min(1, y / a)); }
+  const own = KEEP[kind]; if (own) { const l = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, a = l(from), b = l(to), y = b < 60 ? b : b * 0.7 + a * 0.3; to = to.map((v, c) => y + ((v - b) * (1 - own) + (from[c] - a) * own) * Math.min(1, y / a)); }
   // いらすとやの絵は明るくはっきりした色なので、写真のくすみを少し起こす
   else { const b = to[0] * 0.3 + to[1] * 0.59 + to[2] * 0.11, y = b < 45 ? b : b + (235 - b) * 0.32; to = to.map((v) => y + (v - b) * 1.15); }
   const Y = (r, g, b) => r * 0.3 + g * 0.59 + b * 0.11, y0 = Y(...from), c0 = from.map((v) => v - y0);
-  for (let i = 0; i < d.length; i += 4) { const y = Y(d[i], d[i + 1], d[i + 2]), k = (y - y0) * 0.85; for (let c = 0; c < 3; c++) d[i + c] = to[c] + k + (d[i + c] - y - c0[c]) * 0.35; }
+  for (let i = 0; i < d.length; i += 4) { const y = Y(d[i], d[i + 1], d[i + 2]), k = (y - y0) * 0.85; for (let c = 0; c < 3; c++) d[i + c] = to[c] + k + (d[i + c] - y - c0[c]) * (own ?? 0.35); }
 }

@@ -94,31 +94,41 @@ export default function Whatever() {
   const video = useRef(null), shot = useRef(null), canvas = useRef(null), stream = useRef(null), worker = useRef(null), shut = useRef(null), info = useRef(null);
   const [names, setNames] = useState([]); // 待っている間に見せる、見つけた物の名前
   const [tag, setTag] = useState(null); // 絵の上に出す、素材の題名
-  const hits = useRef([]);
+  const hits = useRef([]), touched = useRef(false);
+  const alarm = useRef(0), busy = useRef(false);
   const layers = useRef([]), spare = useRef(null);
   const job = useRef(0), place = useRef(null), chain = useRef(Promise.resolve()), images = useRef(new Map()), ask = useRef(0);
   const t = TEXT[lang];
+  busy.current = mode === 'work';
 
   const closeCamera = useCallback(() => { ask.current++; stream.current?.getTracks().forEach((k) => k.stop()); stream.current = null; setOn(false); }, []);
 
   // まとめたファイルの中から、使う1枚の範囲だけを読む
   const image = (i) => {
     if (!images.current.has(i)) images.current.set(i, (async () => {
-      try {
-        const { base, built, where } = place.current, at = where[i * 2], len = where[i * 2 + 1] & 1048575, n = String(where[i * 2 + 1] >>> 20).padStart(2, '0');
-        const r = await fetch(`${base}/pack-${n}.bin?${built}`, { headers: { Range: `bytes=${at}-${at + len - 1}` } });
-        if (!r.ok) return null;
-        let b = await r.arrayBuffer(); if (r.status === 200) b = b.slice(at, at + len); // 範囲指定に応じないサーバー
-        const img = new Image(); img.src = URL.createObjectURL(new Blob([b], { type: 'image/webp' })); await img.decode(); return img;
-      } catch { images.current.delete(i); return null; }
+      const { base, built, where } = place.current, at = where[i * 2], len = where[i * 2 + 1] & 1048575, n = String(where[i * 2 + 1] >>> 20).padStart(2, '0');
+      // 混雑で断られたり返事が来なかったりしたら、少し待ってやり直す。それでもだめなら、その1枚だけあきらめる
+      for (let t = 0; t < 3; t++) {
+        try {
+          const r = await fetch(`${base}/pack-${n}.bin?${built}`, { headers: { Range: `bytes=${at}-${at + len - 1}` }, signal: AbortSignal.timeout(6000) });
+          if (!r.ok) throw new Error(r.status);
+          let b = await r.arrayBuffer(); if (r.status === 200) b = b.slice(at, at + len); // 範囲指定に応じないサーバー
+          const img = new Image(); img.src = URL.createObjectURL(new Blob([b], { type: 'image/webp' }));
+          await Promise.race([img.decode(), new Promise((_, no) => setTimeout(() => no(new Error('decode')), 4000))]); return img;
+        } catch { await new Promise((ok) => setTimeout(ok, 300 * (t + 1))); }
+      }
+      images.current.delete(i); return null;
     })());
     return images.current.get(i);
   };
 
+  // 長いあいだ何も進まなければ、止まったとみなして知らせる
+  const watch = () => { clearTimeout(alarm.current); alarm.current = setTimeout(() => { if (busy.current) broke(); }, 60000); };
   const engine = () => {
     if (worker.current) return worker.current;
     const w = new Worker('/engine/worker.js', { type: 'module' });
     w.onmessage = ({ data: m }) => {
+      watch();
       if (m.job !== undefined && m.job !== job.current) return;
       if (m.type === 'library') place.current = m;
       else if (m.type === 'load') setLoad(m.p);
@@ -127,7 +137,7 @@ export default function Whatever() {
       else if (m.type === 'scan') setStep((m.done / m.total) * 0.6);
       else if (m.type === 'progress') setStep(0.6 + (m.done / m.total) * 0.4);
       else if (m.type === 'piece') add(m.piece, m.job, m.title);
-      else if (m.type === 'done') chain.current = chain.current.then(() => { if (m.job === job.current) finish(); });
+      else if (m.type === 'done') chain.current = chain.current.then(() => { if (m.job === job.current) finish(); }).catch(broke);
       else if (m.type === 'error') broke();
     };
     w.onerror = broke;
@@ -157,7 +167,7 @@ export default function Whatever() {
       await settle(draw, p, id); if (title) await new Promise((r) => setTimeout(r, 120)); // 題名を読む間
       if (id !== job.current) return;
       setNow(i.src);
-    });
+    }).catch((e) => console.warn('piece', e)); // 1枚の失敗で、残りを止めない
   };
   // 届いた1枚を、ふわっと重ねる。奥の物があとから届いても正しい順番になるよう、置き方を覚えておいて描き直す
   const settle = async (draw, p, id) => {
@@ -180,7 +190,7 @@ export default function Whatever() {
     const c = canvas.current, g = c.getContext('2d');
     g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over';
     layers.current.forEach((l) => { if (l.draw.to) l.draw.to.width = 0; }); layers.current = []; spare.current?.forEach((o) => { o.width = 0; }); spare.current = null;
-    setThumbs((v) => [v[0], small(c)]); setPhoto(false); setNow(null); setMode('done');
+    setThumbs((v) => [v[0], small(c)]); setPhoto(false); setNow(null); setMode('done'); setTimeout(() => setTag((v) => (hits.current.includes(v) && !touched.current ? null : v)), 1500);
   };
 
   const small = (c) => {
@@ -234,7 +244,7 @@ export default function Whatever() {
     const tiny = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
     tiny.imageSmoothingQuality = 'high'; tiny.drawImage(c, 0, 0, w, h);
     const px = tiny.getImageData(0, 0, w, h);
-    job.current++; chain.current = Promise.resolve(); layers.current = []; setNames([]); setTag(null); hits.current = [];
+    job.current++; chain.current = Promise.resolve(); layers.current = []; setNames([]); setTag(null); hits.current = []; touched.current = false;
     setThumbs([small(c), null]); setStep(0); setPhoto(false); setMode('work'); closeCamera();
     // 説明用に送るのは、長辺768pxまで縮めた写真だけ
     const id = job.current, s = 768 / LONG, mini = Object.assign(document.createElement('canvas'), { width: Math.round(w * s), height: Math.round(h * s) }), m = mini.getContext('2d');
@@ -246,6 +256,7 @@ export default function Whatever() {
   const frame = () => { const c = canvas.current, W = innerWidth, H = innerHeight, k = (whole ? Math.min : Math.max)(W / c.width, H / c.height); return { x: (W - c.width * k) / 2, y: (H - c.height * k) / 2, w: c.width * k, h: c.height * k }; };
   // 完成した絵に触れると、その素材の題名を出す
   const touch = (e) => {
+    touched.current = true;
     const f = frame(), x = (e.clientX - f.x) / f.w, y = (e.clientY - f.y) / f.h, on = hits.current.filter((h) => Math.abs(x - h.x) < h.w / 2 && Math.abs(y - h.y) < h.h / 2);
     setTag(on.sort((a, b) => b.z - a.z || a.w * a.h - b.w * b.h)[0] ?? null);
   };
