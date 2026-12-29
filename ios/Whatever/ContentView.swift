@@ -38,7 +38,13 @@ struct ContentView: View {
         .foregroundStyle(Color.ink)
         .preferredColorScheme(.light)
         .sheet(isPresented: $about) { About(words: words, lang: $stored) }
-        .task(id: agreed) { if agreed { await camera.start() } }
+        .task(id: agreed) {
+            #if DEBUG
+            // カメラのないシミュレータで確かめるときだけ、用意した写真を描く
+            if let path = ProcessInfo.processInfo.environment["TRY_PHOTO"], let image = UIImage(contentsOfFile: path) { studio.shoot(image, lang: lang); return }
+            #endif
+            if agreed { await camera.start() }
+        }
         .onChange(of: phase) { _, now in
             guard agreed, studio.mode == .live else { return }
             Task { if now == .active { await camera.start() } else if now == .background { await camera.stop() } }
