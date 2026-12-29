@@ -160,9 +160,10 @@ export default function Whatever() {
   // イラストと元の写真を、同じ名前の2枚組で保存する
   const save = async () => {
     const d = new Date(), two = (n) => String(n).padStart(2, '0');
-    const name = `illustration-of-whatever-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+    // 例: それのイラスト_2026-12-29_11-06-07_イラスト.png と、同じ時刻の _写真.jpg
+    const name = `${t.file[0]}_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}`;
     const file = async (c, end, type) => new File([await new Promise((ok) => c.toBlob(ok, type, 0.92))], `${name}${end}`, { type });
-    const files = [await file(canvas.current, '.png', 'image/png'), await file(shot.current, '-photo.jpg', 'image/jpeg')];
+    const files = [await file(canvas.current, `_${t.file[1]}.png`, 'image/png'), await file(shot.current, `_${t.file[2]}.jpg`, 'image/jpeg')];
     if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files })) { try { await navigator.share({ files }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     for (const f of files) {
       const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);

@@ -191,6 +191,8 @@ export class Library {
     const t = v; let a = T, b = 0; for (let r; v < T && v < t + 6 && (r = row(v)); v++) { a = Math.min(a, r[0]); b = Math.max(b, r[1]); }
     return [t / T, v / T, a / T, b / T];
   }
+  // 絵のいちばん上(髪や帽子の先)の位置(0〜1)
+  crown(i) { for (let j = 0; j < T * T; j++) if (this.op[i * T * T + j]) return Math.floor(j / T) / T; return 0; }
   like(k) {
     if (this.cls.has(k)) return this.cls.get(k);
     const v = new Float32Array(this.n), q = this.reduce(this.classEmb, k * D); let m = 0, d2 = 0;
@@ -364,6 +366,7 @@ export class Engine {
     const face = this.faces.filter((f) => f.x > o.x0 - 2 && f.x < o.x1 + 2 && f.y > o.y0 - 2 && f.y < o.y1 + 2 && f.w < w * 1.2).sort((a, b) => b.w * b.h - a.w * a.h)[0];
     o.face = !!face; o.look = face && Math.abs(face.side) > 0.18 ? Math.sign(face.side) : 0;
     if (face) {
+      o.chin = [face.x, face.y + face.h / 2, face.h];
       put('a person whose face is visible', 0.95);
       put(face.turn > 0.55 ? 'the side profile of a person' : 'a person facing the camera', 0.85);
       if (foot) put(face.h > h * 0.55 ? 'a close-up of a face' : 'the upper body of a person, waist up', 0.8);
@@ -750,7 +753,7 @@ export class Engine {
     // 顔が左右のどちらを向いているか分かっていれば、逆を向く置き方は減点する
     const way = r.dir && lib.note ? r.dir * Math.max(-1, Math.min(1, lib.note[i] / 35)) : 0, facing = way ? way * 0.22 : r.look && Math.abs(lib.look[i]) > 0.03 ? r.look * Math.sign(lib.look[i]) * 0.12 : 0;
     let best = null;
-    const test = (x, y, h, rot, flip, turned = best?.turned) => {
+    const test = (x, y, h, rot, flip, turned = best?.turned, loss = 0) => {
       const w = h * asp, c = Math.cos(rot), sn = Math.sin(rot), o = i * T * T;
       let op = 0, inn = 0, err = 0;
       for (let v = 0; v < T; v++) for (let u = 0; u < T; u++) {
@@ -764,11 +767,21 @@ export class Engine {
         inn++;
         err += Math.hypot(lib.lab[j * 3] - s.lab[g * 3], lib.lab[j * 3 + 1] - s.lab[g * 3 + 1], lib.lab[j * 3 + 2] - s.lab[g * 3 + 2]);
       }
-      const cell = (w * h) / (T * T), I = inn * cell, iou = I / (op * cell + r.area - I + 1e-6);
+      const cell = (w * h) / (T * T), I = inn * cell, iou = I / (op * cell + r.area - I + 1e-6) - loss;
       err = inn ? err / inn : 100;
       const v = iou - err * 0.004 - (turned ? 0.06 : Math.abs(rot) * 0.1) + (flip ? -facing : facing);
       if (!best || v > best.v) best = { cut, v, iou: Math.min(1, iou), err, x, y, w, h, rot, flip, turned, way: flip ? -way : way };
     };
+    // 顔が写っていて下が切れている人は、頭の大きさを写真に合わせる。口が画面の外に出ず、体が画面の下まで届く大きさを探す
+    const hd = r.chin && !cut && cutB ? lib.head(i) : null, top = hd ? lib.crown(i) : 0, tall = hd ? hd[1] - top : 0;
+    if (hd && tall > 0.12 && r.chin[1] - r.y0 > r.chin[2] * 0.5) {
+      const H = (r.chin[1] - r.y0) / tall, mid = (hd[2] + hd[3]) / 2 - 0.5;
+      for (const flip of lib.flag[i] & FLAG.letter ? [0] : [0, 1]) for (const k of [1, 1.15, 1.32, 1.52, 1.75, 2]) for (const j of [-0.06, 0, 0.06]) {
+        const h = H * k, w = h * asp, y = r.y0 + (0.5 - top) * h, chin = r.y0 + tall * h;
+        test(r.chin[0] - (flip ? -mid : mid) * w + j * w, y, h, 0, flip, false, Math.log(k) * 0.3 + Math.max(0, s.gh - y - h / 2) / bh * 1.5 + Math.max(0, chin / s.gh - 0.85) * 6);
+      }
+      return best;
+    }
     for (const flip of lib.flag[i] & FLAG.letter ? [0] : [0, 1]) {
       for (const rot of tilt ? [0, -0.3 * tilt, 0.3 * tilt] : [0]) for (const k of [0, 0.35, 0.8]) test(cx, cy, hc + (hv - hc) * k, rot, flip, false);
       // 画面の下で切れている人などは、全身の絵を頭の位置に合わせ、下をはみ出させる
