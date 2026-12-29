@@ -31,7 +31,10 @@ jobs:
             cp "$RUNNER_TEMP/photo.jpg" "$RUNNER_TEMP/$name.jpg"; sips --cropToHeightWidth $h $w "$RUNNER_TEMP/$name.jpg" >/dev/null
             D=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c "import json,os,sys;print(next(d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if d['name'].replace(' ','').startswith(os.environ['KIND'])))")
             xcrun simctl boot "$D" 2>/dev/null || true; xcrun simctl bootstatus "$D" -b >/dev/null
+            # iPadは、画面いっぱいで使うアプリだけが自分で横に回せる。確かめるときだけ、そう書き換える
+            if [ $name = ipad-side ]; then plutil -replace UIRequiresFullScreen -bool YES build/Build/Products/Debug-iphonesimulator/Whatever.app/Info.plist; xcrun simctl uninstall "$D" com.makobouzu.illustration-of-whatever; fi
             xcrun simctl install "$D" build/Build/Products/Debug-iphonesimulator/Whatever.app
+            xcrun simctl privacy "$D" grant camera com.makobouzu.illustration-of-whatever
             mkdir -p shots/$name
             if [ $side = 1 ]; then export SIMCTL_CHILD_TRY_SIDE=1; else unset SIMCTL_CHILD_TRY_SIDE; fi
             SIMCTL_CHILD_TRY_PHOTO="$RUNNER_TEMP/$name.jpg" xcrun simctl launch --terminate-running-process "$D" com.makobouzu.illustration-of-whatever -lang ja -agreedAI YES
