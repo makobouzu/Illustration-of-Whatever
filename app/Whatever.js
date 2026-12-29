@@ -3,10 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { TEXT } from './text';
 
 const LONG = 1024, OUT = 1920;
+const UPLOAD = true; // 試験用。手元の写真を選んで試すボタン。公開するときは false にする
 const REMOTE = process.env.NEXT_PUBLIC_MATERIALS_URL || ''; // 素材集を別のサーバーに置くときの住所
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
 const Ring = ({ p }) => <svg className="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="37" />{p != null && <circle className="run" cx="40" cy="40" r="37" pathLength="1" strokeDasharray={`${p} 1`} />}</svg>;
 const FLIP = 'M5 10a7.4 7.4 0 0 1 13.4-2M19 14a7.4 7.4 0 0 1-13.4 2M19.2 3.8v4.6h-4.6M4.8 20.2v-4.6h4.6';
+const OPEN = 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.8v.01';
 const SAVE = 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14', SHUT = 'M7 7l10 10M17 7L7 17';
 
 // 面の形の型紙。粗い格子のままだと縁が階段になるので、ぼかしてから境目を引き直す。
@@ -42,6 +44,7 @@ export default function Whatever() {
   const [about, setAbout] = useState(false);
   const [thumbs, setThumbs] = useState(null); // [元の写真, できた絵] の小さな画像
   const [photo, setPhoto] = useState(false); // 完成後に元の写真を見せているか
+  const [whole, setWhole] = useState(false); // 選んだ写真は、切り取らずに全体を見せる
   const [now, setNow] = useState(null); // いま置いた1枚
   const video = useRef(null), shot = useRef(null), canvas = useRef(null), stream = useRef(null), worker = useRef(null), shut = useRef(null), info = useRef(null);
   const job = useRef(0), place = useRef(null), chain = useRef(Promise.resolve()), images = useRef(new Map()), ask = useRef(0);
@@ -137,13 +140,20 @@ export default function Whatever() {
   const closeAbout = () => { setAbout(false); info.current?.focus(); };
   const pick = (l) => { setLang(l); try { localStorage.setItem('lang', l); } catch {} };
 
-  const shoot = async () => {
-    const v = video.current, sw = v.videoWidth, sh = v.videoHeight;
-    if (!on || !sw) return;
-    const a = innerWidth / innerHeight, w = Math.round(a >= 1 ? LONG : LONG * a), h = Math.round(a >= 1 ? LONG / a : LONG);
+  // 手元の写真を選んで試す。写真の縦横比はそのまま使う
+  const upload = async (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const im = new Image(); im.src = URL.createObjectURL(f);
+    try { await im.decode(); await shoot(im); } catch { setError('photo'); } finally { URL.revokeObjectURL(im.src); }
+  };
+  const shoot = async (im) => {
+    const v = im ?? video.current, sw = im ? im.naturalWidth : v.videoWidth, sh = im ? im.naturalHeight : v.videoHeight;
+    if (!sw || (!im && !on)) return;
+    setWhole(!!im); setError(null);
+    const a = im ? sw / sh : innerWidth / innerHeight, w = Math.round(a >= 1 ? LONG : LONG * a), h = Math.round(a >= 1 ? LONG / a : LONG);
     const c = shot.current, o = canvas.current; o.width = c.width = Math.round((w * OUT) / LONG); o.height = c.height = Math.round((h * OUT) / LONG);
     const g = c.getContext('2d'), k = Math.max(c.width / sw, c.height / sh);
-    if (facing === 'user') { g.translate(c.width, 0); g.scale(-1, 1); }
+    if (!im && facing === 'user') { g.translate(c.width, 0); g.scale(-1, 1); }
     g.drawImage(v, (c.width - sw * k) / 2, (c.height - sh * k) / 2, sw * k, sh * k);
     const tiny = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
     tiny.imageSmoothingQuality = 'high'; tiny.drawImage(c, 0, 0, w, h);
@@ -174,7 +184,7 @@ export default function Whatever() {
   const p = load != null ? load : mode === 'work' ? step : null;
 
   return (
-    <main>
+    <main className={whole && mode !== 'live' ? 'whole' : ''}>
       <video ref={video} playsInline muted className={facing === 'user' ? 'mirror' : ''} hidden={mode !== 'live'} />
       <canvas ref={shot} hidden={mode !== 'work' && !(mode === 'done' && photo)} />
       <canvas ref={canvas} hidden={mode === 'live' || (mode === 'done' && photo)} />
@@ -192,7 +202,8 @@ export default function Whatever() {
 
       <nav inert={about}>
         {mode === 'live' ? <>
-          <button id="shutter" aria-label={t.shoot} disabled={!!error || !on} onClick={shoot}><Ring p={p} /><b /></button>
+          {UPLOAD && <label className="round pick"><input type="file" accept="image/*" aria-label={t.pick} onChange={upload} /><Icon d={OPEN} /></label>}
+          <button id="shutter" aria-label={t.shoot} disabled={!!error || !on} onClick={() => shoot()}><Ring p={p} /><b /></button>
           {many && <button className="round flip" aria-label={t.flip} onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}><Icon d={FLIP} /></button>}
         </> : mode === 'work' && <div className="round big"><Ring p={p ?? 0} />{now && <img src={now} alt="" />}</div>}
       </nav>
