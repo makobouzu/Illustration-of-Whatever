@@ -1,6 +1,7 @@
 // 写真を小型のAIに見せて、写っている面と物を答えてもらう。
 // 写真はメモリの上で中継するだけで、保存も記録もしない。送り先も、保存と学習をしない所に限る
 import { AREAS } from '../../../public/engine/areas.js';
+import { STAGES } from '../../../public/engine/stages.js';
 import { KINDS } from '../../../public/engine/kinds.js';
 import { ask, guard, say, words } from '../../../lib/ask.js';
 
@@ -8,15 +9,22 @@ export const runtime = 'nodejs';
 export const maxDuration = 20;
 
 const MAX = 400e3, FACING = ['left', 'right', 'front', 'back', 'none'];
-const SURFACE = Object.keys(AREAS).filter((k) => !['夜空', '布団', 'カーテン'].includes(k)), KIND = Object.keys(KINDS);
+const SURFACE = Object.keys(AREAS).filter((k) => !['夜空', '布団', 'カーテン'].includes(k)), KIND = Object.keys(KINDS), STAGE = Object.keys(STAGES);
 const str = { type: 'string' }, int = { type: 'integer' }, list = (items, max, min = 1) => ({ type: 'array', minItems: min, maxItems: max, items });
 const obj = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 // 返事を早くするため、項目名は1文字にして、あとで読みやすい名前に直す
 const schema = (en) => obj({
+  g: { type: 'string', enum: [...STAGE, 'なし'] }, h: int,
   areas: list(obj({ kind: { type: 'string', enum: SURFACE }, points: list(list(int, 2, 2), 3) }), 6),
   things: list(obj({ n: str, t: str, l: str, s: list(str, 5, 2), m: list(str, 2), ...(en ? { e: str } : {}), b: list(int, 4, 4), d: int, f: { type: 'string', enum: FACING } }), 24, 0),
 });
-const PROMPT = (en) => `この写真を、いらすとやの素材だけで描き直します。まず画面を「面」に塗り分け、その上に「物」をたくさん置きます。
+const PROMPT = (en) => `この写真を、いらすとやの素材だけで描き直します。まず舞台になる背景を1枚選び、その上に「物」をたくさん置きます。
+g(舞台): 写真の場所や雰囲気に合う背景を、次から1つ選ぶ: ${STAGE.join(' / ')}
+- 場所の種類、屋内か屋外か、昼か夜かを優先して選ぶ。ぴったりでなくても、見た人が「この場所のことだ」と分かれば選ぶ。何枚か近ければ、余計な物の少ないほうにする。
+- 屋外の写真に、屋内の舞台を選ばない。空の見える街なか、駐車場、住宅、庭、広場は「なし」。家やビルは物として置く。
+- 高い所から見下ろした街、物や手元だけの接写、真上からの写真、近くの壁だけの写真、どれとも雰囲気が違う写真では「なし」。
+h: 写真の中で、床や地面が壁や空と接する高さ。画像の上端を0、下端を1000とした整数。
+「なし」のときは、画面を次の「面」に塗り分けます(「なし」でなくても答える)。
 areas(面): 画面の下地になる広い面を、最大6個。同じ向き・同じ材質の面は1つにまとめる。
 - kind は次から選ぶ: ${SURFACE.join(' ')}
 - points: その面がはっきり見えている点 [上, 左] を1〜3個。画像全体を0〜1000とした整数。物の上は避ける。
@@ -55,6 +63,7 @@ export async function POST(req) {
     const areas = (Array.isArray(out.areas) ? out.areas : []).filter((a) => SURFACE.includes(a.kind)).slice(0, 6).map((a) => ({
       kind: a.kind, points: (Array.isArray(a.points) ? a.points : []).filter((q) => Array.isArray(q) && q.length === 2).slice(0, 3).map((q) => q.map((v) => num(v, 999))),
     })).filter((a) => a.points.length);
-    return say(200, { areas, things });
+    const stage = STAGES[out.g] ? { name: out.g, line: num(out.h, 1000) || 600 } : null;
+    return say(200, { stage, areas, things });
   } catch (e) { console.error('describe', e.name, e.message?.slice(0, 80)); return say(502); }
 }

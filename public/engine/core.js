@@ -5,6 +5,7 @@ import { WORN } from './classes.js';
 import { ALIVE } from './names.js';
 import { KINDS, COCO, HUMAN, MANY, BACKS, CROWD, HARSH, TOWN, plain } from './kinds.js';
 import { AREAS, WEAR, STRETCH } from './areas.js';
+import { STAGES } from './stages.js';
 import { LIST, GROUPS, WEIGHT, HINT } from './tags.js';
 
 export const G = 256; // 領域と見比べに使う格子の長辺
@@ -284,8 +285,10 @@ export class Engine {
     // 1. 何が写っているかを探す
     on({ type: 'scan', done: 0, total: 1 });
     const det = await this.detect(scene);
-    const { objects, parts, surfaces, told, areas } = await this.regions(scene, det, on, opt.told);
+    const { objects, parts, surfaces, told, areas, stage } = await this.regions(scene, det, on, opt.told);
 
+    // 場面に合う一枚絵の背景があれば、それを舞台にして、面は塗らない
+    if (stage) { placed.push(stage); on({ type: 'piece', piece: this.out(stage, scene) }); }
     // 面は、物を選び始める前に先に見せる
     if (areas) for (const a of areas) { const p = this.texture(scene, a); if (p) { p.layer = 0; placed.push(p); on({ type: 'piece', piece: this.out(p, scene) }); } }
 
@@ -358,6 +361,8 @@ export class Engine {
       // 説明の色と違う素材が選ばれていて、同じ種類に色の合う素材があれば、そちらを先にする
       if (picks) for (const o of objects) {
         if (!o.picks?.length || !o.say?.kind) continue;
+        // 「黒い」などの言葉につられて、車の代わりに傘や食べ物が選ばれるのを防ぐ
+        if (/^(車|ワゴン車|後ろから見た車|タクシー|トラック|バス|自転車|バイク|電車)$/.test(o.say.kind)) { this.table(); const t = o.picks.filter((i) => /車|カー|クーペ|セダン|SUV|タクシー|トラック|バス|バイク|スクーター|バン/.test(this.lib.names.list[i]) && !/キャラクター|傘|バスト|カーテン|カード|バスタ|バスケ/.test(this.lib.names.list[i])); o.picks = t.length ? t : KINDS[o.say.kind].flatMap((t) => this.titles.get(t)?.[0] ?? []).slice(0, 3); }
         const w = (o.say.look + o.say.names[0]).match(/紺|黒|白|赤|水色|青|緑|カーキ|オリーブ|黄|金色|オレンジ|橙|茶|木製|ベージュ|クリーム|ピンク|桃|灰|グレー|銀/)?.[0], want = w && ({ 紺: '紺青黒', 黒: '黒紺', 水色: '水青', オレンジ: '橙', 木製: '茶橙', ピンク: '桃', カーキ: '緑', オリーブ: '緑', ベージュ: '茶白', クリーム: '白黄', 金色: '黄', グレー: '灰', 銀: '灰白', 青: '青紺水' }[w] ?? w); this.table();
         const pool = want ? (KINDS[o.say.kind] ?? []).flatMap((t) => this.titles.get(t)?.[0] ?? []) : [], hit = (i) => [...this.hue(i)].slice(0, this.hue(i)[0] === '灰' ? 2 : 1).some((c) => want.includes(c));
         if (pool.includes(o.picks[0]) && !hit(o.picks[0])) { const at = [...o.picks.slice(1), ...pool].find((i) => pool.includes(i) && hit(i)); if (at !== undefined) o.picks = [at, ...o.picks.filter((i) => i !== at)].slice(0, 3); }
@@ -543,7 +548,10 @@ export class Engine {
       const close = keep.some((o) => o.cls === 0 && o.y1 - o.y0 > Math.max(s.gw, s.gh) * 0.1);
       if (close) told.areas = told.areas.map((a) => (a.kind === '街並み' ? { ...a, kind: '壁' } : a));
       if (close) for (const o of keep.filter((o) => o.say && /^(ビル|高層ビル|建物|マンション|アパート|お店|飲食店|喫茶店|長い建物)$/.test(o.say.names[o.say.names.length - 1]) && o.y0 < 3)) keep.splice(keep.indexOf(o), 1);
-      const pts = told.areas.flatMap((a, k) => (AREAS[a.kind] ? a.points.slice(0, 3).map((q) => ({ k, x: (q[1] / 1000) * s.w, y: (q[0] / 1000) * s.h })) : [])), found = [];
+      // 空の見える写真で、建物を物として置くときは、外壁の面を塗らない(灰色の山のように残るのを防ぐ)。同じ種類の地面は1つにまとめる
+      if (told.areas.some((a) => a.kind === '空') && told.areas.some((a) => LOW.has(a.kind)) && keep.some((o) => /家|店|ビル|建物|マンション|アパート|倉庫|工場|駅|学校/.test(o.say?.names.join() ?? ''))) told.areas = told.areas.filter((a) => !['壁', '木の壁', 'タイル', 'レンガ'].includes(a.kind));
+      const ground = new Map(); told.areas = told.areas.filter((a) => { if (!LOW.has(a.kind) && a.kind !== '空') return true; const b = ground.get(a.kind); if (b) { b.points.push(...a.points); return false; } ground.set(a.kind, Object.assign(a, { points: [...a.points] })); return true; });
+      const pts = told.areas.flatMap((a, k) => (AREAS[a.kind] ? a.points.slice(0, 5).map((q) => ({ k, x: (q[1] / 1000) * s.w, y: (q[0] / 1000) * s.h })) : [])), found = [];
       for (let b = 0; b < pts.length; b += 8) {
         const q = pts.slice(b, b + 8), { masks, iou } = await this.run.dec(emb, Float32Array.from(q.flatMap((t) => [t.x * k, t.y * k, 0, 0])), Float32Array.from(q.flatMap(() => [1, -1])), q.length);
         q.forEach((t, j) => {
@@ -552,6 +560,7 @@ export class Engine {
         });
       }
       on({ type: 'scan', done: 2, total: 2 });
+      const stage = this.stage(s, told); if (stage) return { objects: keep.filter((o) => !/雲|空$/.test(o.say?.names.join() ?? '')), parts: [], surfaces: [], told, areas: [], stage };
       // 天井と壁、左右の壁のように、同じ種類でも明るさの違う面を見分けるため、格子状に点を打って形を集める
       const grid = [], planes = [], nx = rw > rh ? 7 : 5, ny = rw > rh ? 5 : 7; for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) grid.push([((x + 0.5) / nx) * rw, ((y + 0.5) / ny) * rh]);
       const free = grid.filter(([x, y]) => !keep.some((o) => bit(o.bits, ((y / 4) | 0) * G + ((x / 4) | 0))));
@@ -648,7 +657,10 @@ export class Engine {
       const pts = []; for (let x = 0; x < s.gw; x++) { let y = 0; while (y < s.gh && !LOW.has(areas[own[y * G + x]]?.kind)) y++; if (y > 2 && y < s.gh - 2 && own[(y - 1) * G + x] === sky) pts.push([x, y]); }
       if (pts.length > s.gw * 0.4) {
         const sl = []; for (let i = 0; i < pts.length; i += 3) for (let j = i + (pts.length >> 2); j < pts.length; j += 3) sl.push((pts[j][1] - pts[i][1]) / (pts[j][0] - pts[i][0]));
-        const mid = (v) => v.sort((a, b) => a - b)[v.length >> 1], m = Math.max(-0.12, Math.min(0.12, mid(sl) ?? 0)), c = mid(pts.map(([x, y]) => y - m * x));
+        const mid = (v) => v.sort((a, b) => a - b)[v.length >> 1], foot = objects.filter((o) => o.cls === 0 || (o.cls > 0 && o.cls < 8) || /家|店|ビル|建物|マンション|アパート|倉庫|工場|駅|学校|車/.test(o.say?.names.join() ?? '')).filter((o) => o.y1 < s.gh - 3);
+        // 建物や車が宙に浮かないよう、いちばん奥の物の足元より上に境目を置く
+        let m = Math.max(-0.12, Math.min(0.12, mid(sl) ?? 0)); if (foot.length > 2) m *= 0.4;
+        const feet = foot.map((o) => o.y1 - 2 - (m * (o.x0 + o.x1)) / 2).sort((a, b) => a - b), c = Math.min(mid(pts.map(([x, y]) => y - m * x)), feet[Math.floor(feet.length * 0.12)] ?? 1e9);
         const low = mid(pts.map(([x]) => { for (let y = Math.min(s.gh - 1, Math.round(m * x + c) + 6); y < s.gh; y++) { const k = own[y * G + x]; if (LOW.has(areas[k]?.kind)) return k; } return sky; }));
         if (low !== sky) for (let x = 0; x < s.gw; x++) for (let y = 0; y < s.gh; y++) { const i = y * G + x, k = own[i], up = y < m * x + c; if (up && LOW.has(areas[k]?.kind)) own[i] = sky; else if (!up && k === sky) own[i] = low; }
       }
@@ -713,6 +725,14 @@ export class Engine {
   }
   table() { return (this.titles ??= this.lib.names.list.reduce((m, t, i) => { const k = plain(t); (m.get(k) ?? m.set(k, []).get(k)).push(i); return m; }, new Map())); }
 
+  // 舞台の背景を、床や地面の始まる高さが写真とそろうように敷く。大きくしすぎる場合は、高さのほうをあきらめる
+  stage(s, told) {
+    const g = STAGES[told.stage?.name], lib = this.lib; if (!g || !lib.names) return null; this.table();
+    const i = this.titles.get(plain(g.title))?.[0] ?? -1; if (i < 0) return null;
+    const a = lib.aspect[i], base = Math.max(s.gh, s.gw / a) * 1.05, y = Math.max(0.12, Math.min(0.95, (told.stage.line ?? 600) / 1000)) * s.gh;
+    const h = Math.min(base * 1.12, Math.max(base, y / g.line, (s.gh - y) / (1 - g.line))), top = Math.max(s.gh - h * 0.985, Math.min(-h * 0.015, y - g.line * h));
+    return { i, x: s.gw / 2, y: top + h / 2, w: h * a, h, rot: 0, flip: 0, layer: 0, area: s.gw * s.gh };
+  }
   backdrop(s, e, hint) {
     const lib = this.lib; if (!lib.back.length) return null;
     const q = this.query(e); let win = null;

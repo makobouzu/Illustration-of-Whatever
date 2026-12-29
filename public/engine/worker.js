@@ -90,6 +90,6 @@ async function tell(jpeg, job, lang) {
 self.onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'load') await load(m.remote);
-    if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg, m.job, m.lang)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send(e.type === 'piece' && e.piece.group ? { ...e, job: m.job, titles: e.piece.group.map((p) => lib.names.list[p.i]) } : e.type === 'piece' && lib.names && e.piece.layer === 2 ? { ...e, job: m.job, title: lib.names.list[e.piece.i] } : { ...e, job: m.job }), { told, picks: told.then((d) => d?.picks) }); }
+    if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg, m.job, m.lang)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send(e.type === 'piece' && e.piece.group ? { ...e, job: m.job, titles: e.piece.group.map((p) => lib.names.list[p.i]) } : e.type === 'piece' && lib.names && (e.piece.layer === 2 || !e.piece.clip) ? { ...e, job: m.job, title: lib.names.list[e.piece.i] } : { ...e, job: m.job }), { told, picks: told.then((d) => d?.picks) }); }
   } catch (e) { send({ type: 'error', job: m.job, message: String(e?.message ?? e) }); }
 };
