@@ -51,8 +51,9 @@ struct Shutter: View {
 struct Plate: View {
     let text: String
     var small = false
+    var styled: AttributedString?
     var body: some View {
-        Text(text).font(.system(size: small ? 15 : 24, weight: .bold)).multilineTextAlignment(.center)
+        Text(styled ?? AttributedString(text)).font(.system(size: small ? 15 : 24, weight: .bold)).multilineTextAlignment(.center)
             .padding(.horizontal, 12).padding(.vertical, 4).background(.white, in: RoundedRectangle(cornerRadius: 8))
     }
 }
@@ -67,11 +68,19 @@ struct Typed: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        Plate(text: (lang == .en ? "Illustration of " : "") + text + (caret ? "|" : " ") + (lang == .ja ? "のイラスト" : ""))
+        Plate(text: "", styled: line)
             .accessibilityHidden(true)
             .onChange(of: names, initial: true) { _, now in latest = now }
             .task { while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(500)); caret.toggle() } }
             .task(id: lang) { await spell() }
+    }
+
+    // 棒は文字より低く見えるので少し上げる。消えている間も幅は残し、文字を動かさない
+    private var line: AttributedString {
+        var bar = AttributedString("|")
+        bar.swiftUI.baselineOffset = 2
+        if !caret { bar.swiftUI.foregroundColor = Color.clear }
+        return AttributedString((lang == .en ? "Illustration of " : "") + text) + bar + AttributedString(lang == .ja ? "のイラスト" : "")
     }
 
     private func spell() async {
