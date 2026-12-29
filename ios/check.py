@@ -2,7 +2,7 @@
 # 使い方: check.py 元の写真 画面写真の場所 名前 1ptの画素数。左と下の余白は端末で違うので、いちばん合う所を探す
 import glob, sys
 from PIL import Image, ImageChops, ImageStat
-photo = Image.open(sys.argv[1]).convert('RGB'); seen = 0; out = []; k = float(sys.argv[4]); small = photo.resize((40, max(8, round(40 / r)))); r = photo.width / photo.height
+photo = Image.open(sys.argv[1]).convert('RGB'); seen = 0; out = []; k = float(sys.argv[4]); r = photo.width / photo.height; small = photo.resize((40, max(8, round(40 / r))))
 def look(s):
     W, H = s.width / k, s.height / k; w = min(W * .24, H * .32 * r); h = w / r; best = (999,)
     for left in range(16, 81):
