@@ -1,4 +1,4 @@
-# 風景の部品を、似た形の別の物に置き換えた絵。山=おにぎり、太陽=みかん、雲=ひつじ、木=ブロッコリー、家=食パン
+# カメラのレンズに、似た形の別の物に置き換わった風景が写っている絵。山=おにぎり、太陽=みかん、木=ブロッコリー
 import cairocffi as C,numpy as np,cv2,math,random
 N=1024;random.seed(4)
 def layer():
@@ -28,13 +28,6 @@ def sun(c):
     ell(c,846,214,116,108);fill(c,'f39a2d');ell(c,828,190,84,72);fill(c,'f9b04a')
     c.move_to(846,116);c.line_to(852,92);line(c,'7a5a2c',14);ell(c,890,86,42,19,-.35);fill(c,'5fa548')
     for x,y in((794,240),(838,276),(892,250),(914,198),(872,226)): ell(c,x,y,5,5);fill(c,'dd8420')
-def sheep(c,x,y,k,f=1):
-    c.save();c.translate(x,y);c.scale(k*f,k)
-    for lx in(-58,-20,28,62): c.move_to(lx,60);c.line_to(lx,104);line(c,'5b4a42',17)
-    for a in range(11): t=a/11*6.283;ell(c,math.cos(t)*98,math.sin(t)*54,42,38);fill(c,'ffffff')
-    ell(c,0,0,104,60);fill(c,'ffffff')
-    for a,b in((-40,-14),(16,16),(44,-22)): c.arc(a,b,17,.4,4.4);line(c,'e3dcd6',7)
-    ell(c,-128,-16,40,48,.15);fill(c,'5b4a42');ell(c,-96,-44,25,12,.5);fill(c,'5b4a42');ell(c,-142,-20,5.5,7);fill(c,'ffffff');ell(c,-118,-20,5.5,7);fill(c,'ffffff');c.restore()
 def onigiri(c,x,y,k,sh='fdfdf8'):
     c.save();c.translate(x,y);c.scale(k,k)
     P=[(0,-300),(120,-250),(290,70),(270,240),(0,250),(-270,240),(-290,70),(-120,-250)]
@@ -57,12 +50,31 @@ def broc(c,x,y,k):
     for _ in range(34):
         q=r.choice(B);ell(c,q[0]+r.uniform(-.6,.6)*q[2],q[1]+r.uniform(-.6,.6)*q[2],7,6);fill(c,r.choice(['7dbf66','357a36']))
     c.restore()
-def bus(c): # 家=食パン
-    c.save();c.translate(632,776);P=[(-150,-120),(-120,-196),(0,-176),(120,-196),(150,-120),(122,-70),(124,104),(0,112),(-124,104),(-122,-70)]
-    blobpath(c,P);fill(c,'c98645');c.scale(.87,.87);c.translate(0,-4);blobpath(c,P);fill(c,'fbe3b4');c.scale(1/.87,1/.87)
-    c.rectangle(-36,14,72,92);fill(c,'a8662f');ell(c,20,62,6,6);fill(c,'fbe3b4')
-    for a in(-78,38): c.rectangle(a,-88,44,48);fill(c,'8fcbe0');c.rectangle(a,-88,44,48);line(c,'a8662f',7)
-    c.restore()
+def rrect(c,x,y,w,h,r):
+    c.new_sub_path()
+    for px,py,t in((x+w-r,y+r,-1),(x+w-r,y+h-r,0),(x+r,y+h-r,1),(x+r,y+r,2)): c.arc(px,py,r,t*math.pi/2,(t+1)*math.pi/2)
+    c.close_path()
+# レンズの中の風景
 b=np.zeros((N,N,3),np.float32)
-for d in(sky,sun,lambda c:sheep(c,520,150,.74),lambda c:onigiri(c,742,560,.74,'f4f3ec'),lambda c:onigiri(c,346,500,1.06),hill,bus,lambda c:broc(c,884,790,.94),lambda c:broc(c,136,836,1.08)): b=paste(b,d)
+for d in(sky,lambda c:(c.save(),c.translate(-70,30),sun(c),c.restore()),lambda c:onigiri(c,420,520,1.2),hill,lambda c:broc(c,800,740,1.15)): b=paste(b,d)
+CX,CY,R=512,574,252
+view=cv2.resize(b,(R*2,R*2),interpolation=cv2.INTER_AREA)
+# カメラ
+def back(c): c.rectangle(-9,-9,N+18,N+18);fill(c,'9fd8ea')
+def shade(c): rrect(c,92,292,856,560,92);fill(c,'5b8fa3',.35)
+def top(c):
+    rrect(c,196,218,132,110,30);fill(c,'d9553f')                         # シャッター
+    blobpath(c,[(352,330),(384,170),(440,158),(584,158),(640,170),(672,330)]);fill(c,'5b4a42')
+def body(c):
+    rrect(c,80,268,864,560,92);fill(c,'5b4a42')
+    rrect(c,80,268,864,150,75);fill(c,'fdf8ec');c.rectangle(80,340,864,84);fill(c,'fdf8ec')
+    rrect(c,764,312,112,64,20);fill(c,'f9d65c');rrect(c,776,322,50,22,11);fill(c,'fdf0b8')  # フラッシュ
+def ring(c): ell(c,CX,CY,R+56,R+56);fill(c,'fdf8ec');ell(c,CX,CY,R+22,R+22);fill(c,'3d322c')
+b=np.zeros((N,N,3),np.float32)
+for d in(back,shade,top,body,ring): b=paste(b,d)
+full=b.copy();full[CY-R:CY+R,CX-R:CX+R]=view
+s,c=layer();ell(c,CX,CY,R,R);fill(c,'ffffff');m=cv2.remap(arr(s),X+wx,Y+wy,cv2.INTER_LINEAR)[...,3:].astype(np.float32)/255
+b=b*(1-m)+full*m
+def shine(c): c.arc(CX,CY,R-38,3.5,4.3);c.set_source_rgba(1,1,1,.85);c.set_line_width(26);c.set_line_cap(C.LINE_CAP_ROUND);c.stroke()
+b=paste(b,shine)
 cv2.imwrite('app-icon-1024.png',np.clip(b,0,255).astype(np.uint8))

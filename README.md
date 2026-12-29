@@ -1,4 +1,4 @@
-# Illustration of Whatever / それのイラスト
+# Illustration of Whatever / いらすとカメラ
 
 カメラに映った光景を、いちばん近いイラストだけで描き直すWeb作品。
 

@@ -1,4 +1,4 @@
-# iPhone版 / それのイラスト
+# iPhone版 / いらすとカメラ
 
 画面、カメラ、保存は SwiftUI。絵を描く部分は、Web版と同じ `public/engine` をアプリに入れて使う。
 
