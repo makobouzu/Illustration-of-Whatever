@@ -1,4 +1,9 @@
 {
   "installCommand": "npm install --omit=dev",
-  "framework": "nextjs"
+  "framework": "nextjs",
+  "git": {
+    "deploymentEnabled": {
+      "prototype": false
+    }
+  }
 }
