@@ -388,6 +388,8 @@ export class Engine {
     for (const r of [...all].sort((a, b) => (a.cls === 0 ? 0 : 1) - (b.cls === 0 ? 0 : 1) || (areas ? b.area - a.area : 0))) {
       // 1つの物で失敗しても、残りは描き続ける
       let p = null; try { p = this.choose(scene, r); } catch (e) { console.warn('choose', r.say?.names[0], e); } if (!p) continue;
+      // 手前の物に足元が隠れた遠くの建物は、地平線まで下ろす
+      if (scene.horizon && HOUSE.test(r.say?.names[r.say.names.length - 1] ?? '')) { const d = scene.horizon(p.x) + 1.5 - (p.y + p.h / 2); if (d > 0 && d < gh * 0.3) p.y += d; }
       if (r.cls > 0 && !(r.strict && r.area > gw * gh * 0.03) && this.held(p, r, folks, gh)) continue;
       if (r.cls === 0 && !r.part) folks.push([p, r]);
       this.lib.used[p.i]++; pick.set(r, p);
@@ -706,6 +708,7 @@ export class Engine {
         let m = Math.max(-0.12, Math.min(0.12, mid(sl) ?? 0)); if (foot.length > 2) m *= 0.4;
         const feet = foot.map((o) => o.y1 - 2 - (m * (o.x0 + o.x1)) / 2).sort((a, b) => a - b), c = Math.min(mid(pts.map(([x, y]) => y - m * x)), feet[Math.floor(feet.length * 0.12)] ?? 1e9);
         const low = mid(pts.map(([x]) => { for (let y = Math.min(s.gh - 1, Math.round(m * x + c) + 6); y < s.gh; y++) { const k = own[y * G + x]; if (LOW.has(areas[k]?.kind)) return k; } return sky; }));
+        if (low !== sky) s.horizon = (x) => m * x + c;
         if (low !== sky) for (let x = 0; x < s.gw; x++) for (let y = 0; y < s.gh; y++) { const i = y * G + x, k = own[i], up = y < m * x + c; if (up && LOW.has(areas[k]?.kind)) own[i] = sky; else if (!up && k === sky) own[i] = low; }
       }
     }

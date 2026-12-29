@@ -56,6 +56,7 @@ export async function POST(req) {
   try {
     const en = req.headers.get('x-lang') === 'en';
     const out = await ask(key, [{ type: 'text', text: PROMPT(en) }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${img.toString('base64')}` } }], 'scene', schema(en), 7000, 33e3, 0.4);
+    if (req.headers.get('x-test')) console.log('describe', JSON.stringify({ g: out.g, h: out.h, areas: out.areas, things: out.things?.map((t) => [t.n, t.t, t.b.join()].join(' ')) }).slice(0, 3500));
     const num = (v, max) => Math.max(0, Math.min(max, Number(v) || 0)), one = (v) => words([v], 1)[0] ?? '';
     const things = (Array.isArray(out.things) ? out.things : []).slice(0, 24).map((t) => ({
       names: [one(t.n), one(t.t)].filter(Boolean), look: one(t.l), search: words(t.s, 5, 20), like: words(t.m, 2, 20), en: one(t.e), kind: KIND.includes(t.t) ? t.t : '',

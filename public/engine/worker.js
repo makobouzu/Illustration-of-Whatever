@@ -79,10 +79,10 @@ async function choose(things) {
     return (await r.json()).picks.map((p, k) => p && p.map((n) => at[k][n]));
   } catch { return null; }
 }
-async function tell(jpeg, job, lang) {
+async function tell(jpeg, job, lang, test) {
   if (!jpeg) return null;
   const list = titles?.();
-  try { const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Lang': lang }, body: jpeg, signal: AbortSignal.timeout(36000) }); if (!r.ok) return null; const d = await r.json(); send({ type: 'told', job, things: d.things.map(({ names, en }) => ({ ja: names[0], en })) }); await list;
+  try { const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Lang': lang, ...(test ? { 'X-Test': '1' } : {}) }, body: jpeg, signal: AbortSignal.timeout(36000) }); if (!r.ok) return null; const d = await r.json(); send({ type: 'told', job, things: d.things.map(({ names, en }) => ({ ja: names[0], en })) }); await list;
     // 描く作業と並行して、素材選びのAIに候補を見せる
     d.picks = choose(d.things); return d; } catch { await list; return null; }
 }
@@ -96,6 +96,6 @@ self.onmessage = async ({ data: m }) => {
       send({ type: 'end', job: m.job });
     }
     if (m.type === 'load') await load(m.remote);
-    if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg, m.job, m.lang)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send(e.type === 'piece' && e.piece.group ? { ...e, job: m.job, titles: e.piece.group.map((p) => lib.names.list[p.i]) } : e.type === 'piece' && lib.names && (e.piece.layer === 2 || !e.piece.clip) ? { ...e, job: m.job, title: lib.names.list[e.piece.i] } : { ...e, job: m.job }), { told, picks: told.then((d) => d?.picks) }); }
+    if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg, m.job, m.lang, m.test)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send(e.type === 'piece' && e.piece.group ? { ...e, job: m.job, titles: e.piece.group.map((p) => lib.names.list[p.i]) } : e.type === 'piece' && lib.names && (e.piece.layer === 2 || !e.piece.clip) ? { ...e, job: m.job, title: lib.names.list[e.piece.i] } : { ...e, job: m.job }), { told, picks: told.then((d) => d?.picks) }); }
   } catch (e) { send({ type: 'error', job: m.job, message: String(e?.message ?? e) }); }
 };

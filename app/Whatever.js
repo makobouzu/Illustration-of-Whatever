@@ -4,6 +4,7 @@ import { TEXT } from './text';
 import { tint } from '../public/engine/areas.js';
 
 const LONG = 1024, OUT = 1920;
+const TEST = typeof location !== 'undefined' && location.search.includes('src='); // 試し用の写真のときだけ、AIの答えをサーバーの記録に残す
 const UPLOAD = true; // 試験用。手元の写真を選んで試すボタン。公開するときは false にする
 const REMOTE = process.env.NEXT_PUBLIC_MATERIALS_URL || ''; // 素材集を別のサーバーに置くときの住所
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
@@ -195,14 +196,18 @@ export default function Whatever() {
       const n = (g, t, x, y) => { g.font = '700 14px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.beginPath(); g.arc(x, y, 11, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#d00'; g.stroke(); g.fillStyle = '#d00'; g.fillText(t, x, y + 1); };
       const s = 768 / LONG, rows = notes.map((o, i) => o && { ...o, no: i + 1 }).filter(Boolean).slice(0, 40); if (!rows.length) return null;
       rows.forEach((o) => n(g2, o.no, Math.max(12, Math.min(w - 12, o.x * s)), Math.max(12, Math.min(h - 12, o.y * s))));
-      // 候補が2つ以上ある物だけを、1マス88pxで並べる
-      const many = rows.filter((o) => o.picks.length > 1), S = 88, W = S * 4 + 32, cols = 2, per = Math.max(1, Math.ceil(many.length / cols)), [sheet3, g3] = make(W * cols, per * (S + 8));
+      // 候補が2つ以上ある物だけを、名前と札を付けて1行ずつ並べる
+      const many = rows.filter((o) => o.picks.length > 1), S = 104, N = 92, W = N + S * 4, cols = many.length > 9 ? 2 : 1, per = Math.max(1, Math.ceil(many.length / cols)), [sheet3, g3] = make(W * cols + (cols - 1) * 16, per * S);
       const imgs = await Promise.all(many.map((o) => Promise.all(o.picks.map((i) => Promise.race([image(i), new Promise((ok) => setTimeout(() => ok(null), 7000))])))));
-      many.forEach((o, r) => { const X = ((r / per) | 0) * W, Y = (r % per) * (S + 8); n(g3, o.no, X + 15, Y + S / 2); o.picks.forEach((_, q) => { const i = imgs[r][q], x = X + 30 + q * S; g3.fillStyle = '#666'; g3.font = '12px sans-serif'; g3.textAlign = 'left'; g3.fillText('abcd'[q], x + 2, Y + 8); if (!i) return; const z = Math.min((S - 12) / i.naturalWidth, (S - 8) / i.naturalHeight); g3.drawImage(i, x + 10, Y + 4, i.naturalWidth * z, i.naturalHeight * z); }); });
+      many.forEach((o, r) => {
+        const X = ((r / per) | 0) * (W + 16), Y = (r % per) * S; g3.strokeStyle = '#bbb'; g3.lineWidth = 1; g3.strokeRect(X + 0.5, Y + 0.5, W - 1, S - 1); g3.textAlign = 'left'; g3.textBaseline = 'alphabetic';
+        g3.fillStyle = '#d00'; g3.font = '700 18px sans-serif'; g3.fillText(o.no, X + 6, Y + 22); g3.fillStyle = '#000'; g3.font = '12px sans-serif'; for (let q = 0; q < 5; q++) g3.fillText(o.name.slice(q * 7, q * 7 + 7), X + 4, Y + 40 + q * 14);
+        o.picks.forEach((_, q) => { const i = imgs[r][q], x = X + N + q * S; if (i) { const z = Math.min((S - 10) / i.naturalWidth, (S - 24) / i.naturalHeight); g3.drawImage(i, x + (S - i.naturalWidth * z) / 2, Y + 3, i.naturalWidth * z, i.naturalHeight * z); } g3.fillStyle = '#d00'; g3.font = '700 14px sans-serif'; g3.fillText(o.no + 'abcd'[q], x + S / 2 - 10, Y + S - 6); });
+      });
       const f = new FormData(); f.append('photo', await jpg(photo), 'a.jpg'); f.append('art', await jpg(art), 'b.jpg'); f.append('sheet', await jpg(sheet3, 0.8), 'c.jpg'); f.append('names', JSON.stringify(notes.map((o) => o?.name ?? '')));
       if (id !== job.current) return null;
-      const r = await fetch('/api/review', { method: 'POST', body: f, signal: AbortSignal.timeout(32000) }); return r.ok ? await r.json() : null;
-    } catch { return null; } finally { if (id === job.current) setChecking(false); }
+      const r = await fetch('/api/review', { method: 'POST', body: f, headers: TEST ? { 'X-Test': '1' } : {}, signal: AbortSignal.timeout(32000) }); return r.ok ? await r.json() : null;
+    } catch { return null; }
   };
   // 届いた1枚を、ふわっと重ねる。奥の物があとから届いても正しい順番になるよう、置き方を覚えておいて描き直す
   const settle = async (draw, p, id) => {
@@ -225,7 +230,7 @@ export default function Whatever() {
     const c = canvas.current, g = c.getContext('2d');
     g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over';
     layers.current.forEach((l) => { if (l.draw.to) l.draw.to.width = 0; }); layers.current = []; spare.current?.forEach((o) => { o.width = 0; }); spare.current = null;
-    setThumbs((v) => [v[0], small(c)]); setPhoto(false); setNow(null); setMode('done'); setTimeout(() => setTag((v) => (hits.current.includes(v) && !touched.current ? null : v)), 1500);
+    setThumbs((v) => [v[0], small(c)]); setPhoto(false); setNow(null); setChecking(false); setMode('done'); setTimeout(() => setTag((v) => (hits.current.includes(v) && !touched.current ? null : v)), 1500);
   };
 
   const small = (c) => {
@@ -288,7 +293,7 @@ export default function Whatever() {
     const id = job.current, s = 768 / LONG, mini = Object.assign(document.createElement('canvas'), { width: Math.round(w * s), height: Math.round(h * s) }), m = mini.getContext('2d');
     m.imageSmoothingQuality = 'high'; m.drawImage(c, 0, 0, mini.width, mini.height);
     const jpeg = await new Promise((ok) => mini.toBlob(ok, 'image/jpeg', 0.75));
-    if (id === job.current) engine().postMessage({ type: 'run', remote: REMOTE, job: id, buf: px.data.buffer, w, h, jpeg, lang }, [px.data.buffer]);
+    if (id === job.current) engine().postMessage({ type: 'run', remote: REMOTE, job: id, buf: px.data.buffer, w, h, jpeg, lang, test: TEST }, [px.data.buffer]);
   };
   // 絵の中の位置(0〜1)と、画面の位置を行き来する。写真は全体表示、カメラは画面いっぱい
   const frame = () => { const c = canvas.current, W = innerWidth, H = innerHeight, k = (whole ? Math.min : Math.max)(W / c.width, H / c.height); return { x: (W - c.width * k) / 2, y: (H - c.height * k) / 2, w: c.width * k, h: c.height * k }; };
@@ -338,7 +343,7 @@ export default function Whatever() {
           {many && <button className="round flip" aria-label={t.flip} onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}><Icon d={FLIP} /></button>}
         </> : mode === 'work' && <div className="round big"><Ring p={p ?? 0} />{now && <img src={now} alt="" />}</div>}
       </nav>
-      {mode === 'work' && checking && !error && <p className="typed" role="status"><span>{t.checking}</span></p>}
+      {mode === 'work' && checking && !tag && !error && <p className="typed" role="status"><span>{t.checking}</span></p>}
       {mode === 'work' && !tag && !error && !checking && <Typed key={job.current} names={names} lang={lang} ready={load != null ? `${t.prepare} ${Math.round(load * 100)}%` : ''} />}
       {tag && mode !== 'live' && !photo && <Tag tag={tag} frame={frame()} text={lang === 'ja' ? `${tag.ja}のイラスト` : `Illustration of ${tag.en || tag.ja}`} />}
       {mode === 'work' && thumbs && <img className="pip" src={thumbs[0]} alt="" />}
