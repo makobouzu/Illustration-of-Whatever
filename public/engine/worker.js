@@ -9,7 +9,8 @@ ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (na
 
 const MODELS = { det: ['det8.onnx'], face: ['face.onnx'], enc: ['enc.onnx'], dec: ['dec2.onnx'], clip: ['clip4.onnx.0', 'clip4.onnx.1'] };
 const TOTAL = 93e6, CACHE = 'whatever-models-3';
-let ratio = 1, got = 0, lib = null, engine = null, ready = null, titles = null;
+let ratio = 1, up = false, got = 0, // up は準備が済んだか。済んだ後にモデルを読み直しても、進み具合は出さない
+  lib = null, engine = null, ready = null, titles = null;
 // ふつうは別スレッドで動く。iPhone版では画面のないページの中で動くので、渡し先を engineOut で受け取る
 const post = (m, t) => (self.engineOut ? self.engineOut(m) : self.postMessage(m, t)), send = (m) => post(m);
 
@@ -25,7 +26,7 @@ async function part(name) {
   try { c = await caches.open(CACHE); const hit = await c.match(url); if (hit) return new Uint8Array(await hit.arrayBuffer()); } catch { c = null; }
   const r = await get(url), rd = r.body.getReader(), bits = [];
   let n = 0;
-  for (;;) { const { done, value } = await rd.read(); if (done) break; bits.push(value); n += value.length; got += value.length; send({ type: 'load', p: Math.min(0.99, got / TOTAL) }); }
+  for (;;) { const { done, value } = await rd.read(); if (done) break; bits.push(value); n += value.length; got += value.length; if (!up) send({ type: 'load', p: Math.min(0.99, got / TOTAL) }); }
   const buf = new Uint8Array(n); let o = 0; for (const b of bits) { buf.set(b, o); o += b.length; }
   try { await c?.put(url, new Response(buf)); } catch {}
   return buf;
@@ -70,7 +71,7 @@ async function open(remote) {
   const where = new Uint32Array(lib.n * 2); for (let i = 0; i < lib.n; i++) { where[i * 2] = R[i * 8 + 1]; where[i * 2 + 1] = R[i * 8 + 2]; }
   post({ type: 'library', base, built: meta.built, where }, [where.buffer]);
 }
-const load = (remote) => (ready ??= (async () => { await open(remote); for (const k of ['det', 'face', 'enc', 'dec', 'clip']) for (const f of MODELS[k]) await part(f); send({ type: 'ready' }); })().catch((e) => { ready = null; got = 0; throw e; }));
+const load = (remote) => (ready ??= (async () => { await open(remote); for (const k of ['det', 'face', 'enc', 'dec', 'clip']) for (const f of MODELS[k]) await part(f); up = true; send({ type: 'ready' }); })().catch((e) => { ready = null; got = 0; throw e; }));
 
 // 縮めた写真をサーバーのAIに見せ、写っている物の説明を受け取る。届かなければ、端末の中の判断だけで描く
 async function choose(things, test) {

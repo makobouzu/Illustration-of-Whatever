@@ -29,7 +29,7 @@ jobs:
           mkdir -p shots
           xcrun simctl launch "$D" com.makobouzu.illustration-of-whatever -lang ja; sleep 8; xcrun simctl io "$D" screenshot shots/0.png
           xcrun simctl terminate "$D" com.makobouzu.illustration-of-whatever
-          SIMCTL_CHILD_TRY_PHOTO="$RUNNER_TEMP/photo.jpg" xcrun simctl launch "$D" com.makobouzu.illustration-of-whatever -agreed YES -lang ja
+          SIMCTL_CHILD_TRY_PHOTO="$RUNNER_TEMP/photo.jpg" xcrun simctl launch "$D" com.makobouzu.illustration-of-whatever -lang ja
           for i in 1 2 3 4 5 6 7; do sleep 20; xcrun simctl io "$D" screenshot shots/$i.png; done
           xcrun simctl spawn "$D" log show --last 4m --style compact --predicate 'process == "Whatever"' 2>/dev/null | grep -iE "error|fault|crash" | tail -40 > shots/log.txt || true
           ls -la ~/Library/Logs/DiagnosticReports 2>/dev/null | tail -3

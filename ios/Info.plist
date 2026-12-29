@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 	<key>CFBundleDisplayName</key><string>Illustration of Whatever</string>
-	<key>NSCameraUsageDescription</key><string>Used to redraw what is in front of you with illustrations.</string>
+	<key>NSCameraUsageDescription</key><string>Used to redraw what is in front of you with illustrations. A reduced copy of each photo is sent to an AI (Google Gemini). It is not stored or used for training.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key><string>Used to save the illustration and the photo.</string>
 	<key>UILaunchScreen</key><dict/>
 	<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>

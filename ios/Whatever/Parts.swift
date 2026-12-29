@@ -124,24 +124,6 @@ struct Languages: View {
     }
 }
 
-// 写真を外のAIに送ることを、最初に伝えて同意をもらう
-struct Consent: View {
-    let words: Words
-    @Binding var lang: String
-    let agree: () -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Spacer()
-            Text(words.consentTitle).font(.system(size: 24, weight: .bold))
-            Text(words.consent).font(.system(size: 16)).lineSpacing(6)
-            Spacer()
-            Languages(lang: $lang)
-            Button(words.agree, action: agree).buttonStyle(Wide())
-        }
-        .padding(24).frame(maxWidth: 480).frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)
-    }
-}
-
 struct About: View {
     let words: Words
     @Binding var lang: String

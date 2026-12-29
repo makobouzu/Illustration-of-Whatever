@@ -4,7 +4,6 @@ struct ContentView: View {
     let studio: Studio
     let camera: Camera
     @AppStorage("lang") private var stored = Lang.en.rawValue
-    @AppStorage("agreed") private var agreed = false
     @Environment(\.scenePhase) private var phase
     @State private var about = false
     @State private var note: String?
@@ -29,24 +28,23 @@ struct ContentView: View {
                 if studio.mode != .live, !studio.photo, studio.trouble == nil { caption(in: box.size) }
             }
             .frame(width: box.size.width, height: box.size.height)
-            .overlay { if agreed { controls(box.size) } }
+            .overlay { controls(box.size) }
         }
         .ignoresSafeArea()
         .overlay { if let message { MessageCard(text: message.0, buttons: message.1) } }
-        .overlay { if !agreed { Consent(words: words, lang: $stored) { agreed = true } } }
         .overlay(alignment: .top) { if let note { Plate(text: note).padding(.top, 72).transition(.opacity) } }
         .foregroundStyle(Color.ink)
         .preferredColorScheme(.light)
         .sheet(isPresented: $about) { About(words: words, lang: $stored) }
-        .task(id: agreed) {
+        .task {
             #if DEBUG
             // カメラのないシミュレータで確かめるときだけ、用意した写真を描く
             if let path = ProcessInfo.processInfo.environment["TRY_PHOTO"], let image = UIImage(contentsOfFile: path) { studio.shoot(image, lang: lang); return }
             #endif
-            if agreed { await camera.start() }
+            await camera.start()
         }
         .onChange(of: phase) { _, now in
-            guard agreed, studio.mode == .live else { return }
+            guard studio.mode == .live else { return }
             Task { if now == .active { await camera.start() } else if now == .background { await camera.stop() } }
         }
         .onChange(of: studio.mode) { _, now in UIApplication.shared.isIdleTimerDisabled = now == .work }
@@ -86,8 +84,10 @@ struct ContentView: View {
     @ViewBuilder private func pip(_ size: CGSize) -> some View {
         let image = studio.mode == .done && studio.photo ? studio.thumbs.art : studio.thumbs.photo
         if let image {
+            // 写真の縦横比ぴったりの大きさにして、余白を出さない
+            let ratio = image.size.width / max(1, image.size.height), width = min(size.width * 0.24, size.height * 0.32 * ratio)
             Button { studio.turn(!studio.photo) } label: {
-                Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: size.width * 0.24, maxHeight: size.height * 0.32)
+                Image(uiImage: image).resizable().frame(width: width, height: width / ratio)
                     .clipShape(RoundedRectangle(cornerRadius: 5)).padding(3).background(.white, in: RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain).disabled(studio.mode != .done).accessibilityLabel(studio.photo ? words.showArt : words.showPhoto)
@@ -115,7 +115,7 @@ struct ContentView: View {
             let text = trouble == .busy ? words.busy : trouble == .photo ? words.photo : words.broken
             return (text, [(words.redo, { studio.again() }), (words.back, back)])
         }
-        if agreed, studio.mode == .live, camera.denied {
+        if studio.mode == .live, camera.denied {
             return (words.denied, [(words.settings, { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } })])
         }
         return nil
