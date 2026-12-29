@@ -206,8 +206,6 @@ struct Consent: View {
 struct About: View {
     let words: Words
     @Binding var lang: String
-    // 同意を取り消す。次に使うときは、もう一度同意を聞く
-    let withdraw: () -> Void
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         ScrollView {
@@ -226,7 +224,6 @@ struct About: View {
                 HStack(spacing: 4) { Text("\(words.by):"); link(words.irasutoya, "https://www.irasutoya.com") }
                 Text("\(words.ai): \(words.models)").lineSpacing(4)
                 link(words.code, "https://github.com/makobouzu/Illustration-of-Whatever")
-                Button(words.withdraw) { dismiss(); withdraw() }.buttonStyle(Wide())
             }
             .font(.system(size: 14)).padding(24)
         }

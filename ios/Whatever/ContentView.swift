@@ -40,7 +40,7 @@ struct ContentView: View {
         .overlay(alignment: .top) { if let note { Plate(text: note).padding(.top, 72).transition(.opacity) } }
         .foregroundStyle(Color.ink)
         .preferredColorScheme(.light)
-        .sheet(isPresented: $about) { About(words: words, lang: $stored) { withdraw() } }
+        .sheet(isPresented: $about) { About(words: words, lang: $stored) }
         .task(id: agreed) {
             #if DEBUG
             // カメラのないシミュレータで確かめるときだけ、用意した写真を描く
@@ -144,9 +144,6 @@ struct ContentView: View {
             await camera.stop()
         }
     }
-
-    // 描いている途中でも止め、カメラも切って、同意の窓に戻る
-    private func withdraw() { studio.leave(); agreed = false; Task { await camera.stop() } }
 
     private func back() { studio.leave(); Task { await camera.start() } }
 
