@@ -75,20 +75,26 @@ async function choose(things) {
   if (!things.length || !lib.names) return null;
   try {
     const got = engine.shortlist(things), at = got.map((g) => g.at), body = JSON.stringify({ things: things.map((t, k) => ({ name: t.names[0], look: t.look, facing: t.facing, from: got[k].from, titles: at[k].map((i) => plain(lib.names.list[i])), hues: at[k].map((i) => engine.hue(i)) })) });
-    const r = await fetch('/api/choose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(13000) }); if (!r.ok) return null;
+    const r = await fetch('/api/choose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(23000) }); if (!r.ok) return null;
     return (await r.json()).picks.map((p, k) => p && p.map((n) => at[k][n]));
   } catch { return null; }
 }
 async function tell(jpeg, job, lang) {
   if (!jpeg) return null;
   const list = titles?.();
-  try { const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Lang': lang }, body: jpeg, signal: AbortSignal.timeout(19000) }); if (!r.ok) return null; const d = await r.json(); send({ type: 'told', job, things: d.things.map(({ names, en }) => ({ ja: names[0], en })) }); await list;
+  try { const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Lang': lang }, body: jpeg, signal: AbortSignal.timeout(36000) }); if (!r.ok) return null; const d = await r.json(); send({ type: 'told', job, things: d.things.map(({ names, en }) => ({ ja: names[0], en })) }); await list;
     // 描く作業と並行して、素材選びのAIに候補を見せる
     d.picks = choose(d.things); return d; } catch { await list; return null; }
 }
 
 self.onmessage = async ({ data: m }) => {
   try {
+    // 見比べた結果を受け取って、差し替え、移動、消去、描き足しをする
+    if (m.type === 'fix') {
+      const emit = (e) => send(e.piece ? { ...e, job: m.job, title: lib.names.list[e.piece.i] } : { ...e, job: m.job });
+      try { const picks = m.add.length ? await choose(m.add) : []; engine.revise(m.fix, m.add, picks ?? [], emit); } catch (e) { console.warn('revise', e); }
+      send({ type: 'end', job: m.job });
+    }
     if (m.type === 'load') await load(m.remote);
     if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg, m.job, m.lang)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send(e.type === 'piece' && e.piece.group ? { ...e, job: m.job, titles: e.piece.group.map((p) => lib.names.list[p.i]) } : e.type === 'piece' && lib.names && (e.piece.layer === 2 || !e.piece.clip) ? { ...e, job: m.job, title: lib.names.list[e.piece.i] } : { ...e, job: m.job }), { told, picks: told.then((d) => d?.picks) }); }
   } catch (e) { send({ type: 'error', job: m.job, message: String(e?.message ?? e) }); }

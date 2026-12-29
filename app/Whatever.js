@@ -92,6 +92,7 @@ export default function Whatever() {
   const [whole, setWhole] = useState(false); // 選んだ写真は、切り取らずに全体を見せる
   const [now, setNow] = useState(null); // いま置いた1枚
   const video = useRef(null), shot = useRef(null), canvas = useRef(null), stream = useRef(null), worker = useRef(null), shut = useRef(null), info = useRef(null);
+  const [checking, setChecking] = useState(false); // 写真と見比べている間
   const [names, setNames] = useState([]); // 待っている間に見せる、見つけた物の名前
   const [tag, setTag] = useState(null); // 絵の上に出す、素材の題名
   const hits = useRef([]), touched = useRef(false);
@@ -136,26 +137,28 @@ export default function Whatever() {
       else if (m.type === 'told') setNames(m.things);
       else if (m.type === 'scan') setStep((m.done / m.total) * 0.6);
       else if (m.type === 'progress') setStep(0.6 + (m.done / m.total) * 0.4);
-      else if (m.type === 'piece') add(m.piece, m.job, m.title, m.titles);
-      else if (m.type === 'done') chain.current = chain.current.then(() => { if (m.job === job.current) finish(); }).catch(broke);
+      else if (m.type === 'piece') add(m.piece, m.job, m.title, m.titles, m.instead);
+      else if (m.type === 'gone') chain.current = chain.current.then(() => { if (m.job === job.current) erase(m.order); }).catch(() => {});
+      else if (m.type === 'done') chain.current = chain.current.then(async () => { if (m.job !== job.current) return; const f = m.notes && (await compare(m.notes, m.job)); if (m.job !== job.current) return; if (f && (f.fix.length || f.add.length)) w.postMessage({ type: 'fix', job: m.job, ...f }); else finish(); }).catch(broke);
+      else if (m.type === 'end') chain.current = chain.current.then(() => { if (m.job === job.current) finish(); }).catch(broke);
       else if (m.type === 'error') broke();
     };
     w.onerror = broke;
     return (worker.current = w);
   };
-  const broke = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); setNames([]); setTag(null); clearTimeout(alarm.current); setError('fail'); };
+  const broke = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); setNames([]); setTag(null); setChecking(false); clearTimeout(alarm.current); setError('fail'); };
   // 途中で止まったときは、同じ写真でもう一度描く
   const redo = () => { const c = shot.current, o = sheet(c); o.getContext('2d').drawImage(c, 0, 0); shoot(o, whole).catch(() => setError('fail')); };
 
   // 届いた順に1枚ずつ、写真の上へ貼っていく
-  const add = (p, id, title, titles) => {
+  const add = (p, id, title, titles, instead) => {
     // 街並みや人混みは、数列ぶんをまとめて1枚として重ねる
     const im = p.group ? Promise.all(p.group.map((q) => image(q.i))) : image(p.i);
     chain.current = chain.current.then(async () => {
       const i = await im, c = canvas.current;
       if (id !== job.current || !i || !c) return;
-      const k = OUT / LONG;
-      if (title) { const h = { ja: title.replace(/の?イラスト/g, ''), en: p.en, x: (p.x * k) / c.width, y: (p.y * k) / c.height, w: (p.w * k) / c.width, h: (p.h * k) / c.height, z: p.order }; hits.current.push(h); setTag(h); }
+      const k = OUT / LONG; if (instead) erase(instead, true);
+      if (title) { const h = { ja: title.replace(/の?イラスト/g, ''), en: p.en, x: (p.x * k) / c.width, y: (p.y * k) / c.height, w: (p.w * k) / c.width, h: (p.h * k) / c.height, z: p.order }; hits.current.push(h); if (p.layer === 2) setTag(h); }
       if (p.group) {
         const c0 = p.group.map((q, n) => ({ ja: titles[n].replace(/の?イラスト/g, ''), x: (q.x * k) / c.width, y: (q.y * k) / c.height, w: (q.w * k) / c.width, h: (q.h * k) / c.height, z: -1e4 + p.order * 100 + n })); hits.current.push(...c0);
         await settle((g) => p.group.forEach((q, n) => { if (!i[n]) return; g.save(); g.translate(q.x * k, q.y * k); if (q.flip) g.scale(-1, 1); g.drawImage(i[n], (-q.w / 2) * k, (-q.h / 2) * k, q.w * k, q.h * k); g.restore(); }), p, id); return;
@@ -175,6 +178,31 @@ export default function Whatever() {
       if (id !== job.current) return;
       setNow(i.src);
     }).catch((e) => console.warn('piece', e)); // 1枚の失敗で、残りを止めない
+  };
+  // 置いた1枚を取り除く。差し替えのときは、すぐ次を置くので描き直さない
+  const erase = (order, quiet) => {
+    const z = 200 + order, all = layers.current, at = all.findIndex((l) => l.z === z); if (at < 0) return;
+    all.splice(at, 1); hits.current = hits.current.filter((h) => h.z !== order); if (quiet) return;
+    const c = canvas.current, g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); all.forEach((l) => l.draw(g));
+  };
+  // 写真、番号を振った絵、候補の素材を並べた表をAIに見せ、直す所を聞く。うまくいかなければ、そのまま完成にする
+  const compare = async (notes, id) => {
+    const jpg = (c, q = 0.75) => new Promise((ok) => c.toBlob(ok, 'image/jpeg', q)), make = (w, h) => { const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.imageSmoothingQuality = 'high'; return [c, g]; };
+    try {
+      setTag(null); setNames([]); setChecking(true);
+      const c = canvas.current, k = 768 / Math.max(c.width, c.height), w = Math.round(c.width * k), h = Math.round(c.height * k), [photo, g1] = make(w, h), [art, g2] = make(w, h);
+      g1.drawImage(shot.current, 0, 0, w, h); g2.drawImage(c, 0, 0, w, h);
+      const n = (g, t, x, y) => { g.font = '700 14px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.beginPath(); g.arc(x, y, 11, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#d00'; g.stroke(); g.fillStyle = '#d00'; g.fillText(t, x, y + 1); };
+      const s = 768 / LONG, rows = notes.map((o, i) => o && { ...o, no: i + 1 }).filter(Boolean).slice(0, 40); if (!rows.length) return null;
+      rows.forEach((o) => n(g2, o.no, Math.max(12, Math.min(w - 12, o.x * s)), Math.max(12, Math.min(h - 12, o.y * s))));
+      // 候補が2つ以上ある物だけを、1マス88pxで並べる
+      const many = rows.filter((o) => o.picks.length > 1), S = 88, W = S * 4 + 32, cols = 2, per = Math.max(1, Math.ceil(many.length / cols)), [sheet3, g3] = make(W * cols, per * (S + 8));
+      const imgs = await Promise.all(many.map((o) => Promise.all(o.picks.map((i) => Promise.race([image(i), new Promise((ok) => setTimeout(() => ok(null), 7000))])))));
+      many.forEach((o, r) => { const X = ((r / per) | 0) * W, Y = (r % per) * (S + 8); n(g3, o.no, X + 15, Y + S / 2); o.picks.forEach((_, q) => { const i = imgs[r][q], x = X + 30 + q * S; g3.fillStyle = '#666'; g3.font = '12px sans-serif'; g3.textAlign = 'left'; g3.fillText('abcd'[q], x + 2, Y + 8); if (!i) return; const z = Math.min((S - 12) / i.naturalWidth, (S - 8) / i.naturalHeight); g3.drawImage(i, x + 10, Y + 4, i.naturalWidth * z, i.naturalHeight * z); }); });
+      const f = new FormData(); f.append('photo', await jpg(photo), 'a.jpg'); f.append('art', await jpg(art), 'b.jpg'); f.append('sheet', await jpg(sheet3, 0.8), 'c.jpg'); f.append('names', JSON.stringify(notes.map((o) => o?.name ?? '')));
+      if (id !== job.current) return null;
+      const r = await fetch('/api/review', { method: 'POST', body: f, signal: AbortSignal.timeout(32000) }); return r.ok ? await r.json() : null;
+    } catch { return null; } finally { if (id === job.current) setChecking(false); }
   };
   // 届いた1枚を、ふわっと重ねる。奥の物があとから届いても正しい順番になるよう、置き方を覚えておいて描き直す
   const settle = async (draw, p, id) => {
@@ -222,6 +250,9 @@ export default function Whatever() {
     let l = null; try { l = localStorage.getItem('lang'); } catch {}
     setLang(l === 'ja' || l === 'en' ? l : 'en');
     openCamera('environment');
+    // 試し用: 公開されている写真の住所を渡して描く。写真を選ぶボタンと一緒に、本番では外す
+    const src = UPLOAD && new URLSearchParams(location.search).get('src');
+    if (src?.startsWith('https://upload.wikimedia.org/')) { const im = new Image(); im.crossOrigin = 'anonymous'; im.src = src; im.decode().then(() => shoot(im)).catch(() => setError('photo')); }
     // 別のアプリから戻ったとき、止まったカメラを開き直す
     const back = () => { const k = stream.current?.getVideoTracks()[0]; if (!document.hidden && k && k.readyState === 'ended') openCamera(k.getSettings().facingMode || 'environment'); };
     document.addEventListener('visibilitychange', back);
@@ -251,7 +282,7 @@ export default function Whatever() {
     const tiny = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
     tiny.imageSmoothingQuality = 'high'; tiny.drawImage(c, 0, 0, w, h);
     const px = tiny.getImageData(0, 0, w, h);
-    job.current++; chain.current = Promise.resolve(); layers.current = []; setNames([]); setTag(null); hits.current = []; touched.current = false;
+    job.current++; chain.current = Promise.resolve(); layers.current = []; setChecking(false); setNames([]); setTag(null); hits.current = []; touched.current = false;
     setThumbs([small(c), null]); setStep(0); setPhoto(false); setMode('work'); closeCamera();
     // 説明用に送るのは、長辺768pxまで縮めた写真だけ
     const id = job.current, s = 768 / LONG, mini = Object.assign(document.createElement('canvas'), { width: Math.round(w * s), height: Math.round(h * s) }), m = mini.getContext('2d');
@@ -267,7 +298,7 @@ export default function Whatever() {
     const f = frame(), x = (e.clientX - f.x) / f.w, y = (e.clientY - f.y) / f.h, on = hits.current.filter((h) => Math.abs(x - h.x) < h.w / 2 && Math.abs(y - h.y) < h.h / 2);
     setTag(on.sort((a, b) => b.z - a.z || a.w * a.h - b.w * b.h)[0] ?? null);
   };
-  const cancel = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); openCamera(facing); };
+  const cancel = () => { job.current++; setChecking(false); worker.current?.terminate(); worker.current = null; setLoad(null); openCamera(facing); };
   // イラストと元の写真を、同じ名前の2枚組で保存する
   const save = async () => {
     const d = new Date(), two = (n) => String(n).padStart(2, '0');
@@ -307,7 +338,8 @@ export default function Whatever() {
           {many && <button className="round flip" aria-label={t.flip} onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}><Icon d={FLIP} /></button>}
         </> : mode === 'work' && <div className="round big"><Ring p={p ?? 0} />{now && <img src={now} alt="" />}</div>}
       </nav>
-      {mode === 'work' && !tag && !error && <Typed key={job.current} names={names} lang={lang} ready={load != null ? `${t.prepare} ${Math.round(load * 100)}%` : ''} />}
+      {mode === 'work' && checking && !error && <p className="typed" role="status"><span>{t.checking}</span></p>}
+      {mode === 'work' && !tag && !error && !checking && <Typed key={job.current} names={names} lang={lang} ready={load != null ? `${t.prepare} ${Math.round(load * 100)}%` : ''} />}
       {tag && mode !== 'live' && !photo && <Tag tag={tag} frame={frame()} text={lang === 'ja' ? `${tag.ja}のイラスト` : `Illustration of ${tag.en || tag.ja}`} />}
       {mode === 'work' && thumbs && <img className="pip" src={thumbs[0]} alt="" />}
       {mode === 'done' && <button className="pip" inert={about} aria-label={photo ? t.showArt : t.showPhoto} onClick={() => setPhoto(!photo)}><img src={thumbs[photo ? 1 : 0]} alt="" /></button>}

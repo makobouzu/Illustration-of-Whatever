@@ -368,6 +368,7 @@ export class Engine {
         if (pool.includes(o.picks[0]) && !hit(o.picks[0])) { const at = [...o.picks.slice(1), ...pool].find((i) => pool.includes(i) && hit(i)); if (at !== undefined) o.picks = [at, ...o.picks.filter((i) => i !== at)].slice(0, 3); }
       }
       // 同じ物が並んでいるときは、同じ素材でそろえる
+      for (const o of objects) o.alts = o.picks?.slice() ?? [];
       const first = new Map(); for (const o of objects) if (o.cls !== 0 && o.picks?.length) first.set(o.picks[0], (first.get(o.picks[0]) ?? 0) + 1);
       for (const o of objects) if (o.cls !== 0 && first.get(o.picks?.[0]) > 1) o.picks = o.picks.slice(0, 1);
       // 説明にない検出物は、同じ種類の物に選ばれた素材か、対応表の素材で描く
@@ -394,13 +395,42 @@ export class Engine {
     }
     if (areas) { for (const r of all) if (pick.has(r)) placed.push(pick.get(r)); }
     else for (const r of all) { const p = pick.get(r); if (!p) continue; this.lib.used[p.i]--; put(p, 2); }
-    on({ type: 'done', count: placed.length });
+    // 見比べて直すための控え。番号は重なりの順番と同じ
+    this.last = areas ? { scene, all, pick, told } : null;
+    on({ type: 'done', count: placed.length, notes: areas ? all.map((r) => { const p = pick.get(r); if (!p || p.i === undefined) return null; const c = this.out(p, scene); return { name: r.say?.names[0] ?? this.lib.names.list[p.i].replace(/の?イラスト/g, ''), x: c.x, y: c.y, h: c.h, w: c.w, picks: [p.i, ...(r.alts ?? []).filter((i) => i !== p.i)].slice(0, 4) }; }) : null });
     return placed.map((p) => this.out(p, scene));
   }
 
   out(p, s) {
     const k = s.L / G;
     return { i: p.i, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k, rot: p.rot, flip: p.flip, layer: p.layer, order: p.order ?? 0, named: !!p.named, area: p.area || 0, cls: p.cls, tags: p.tags, part: p.part, cut: p.cut ?? null, fill: p.fill ?? null, en: p.en, clip: p.clip ? { bits: p.clip, w: s.gw, h: s.gh } : null };
+  }
+
+  // 写真の中の囲み(px)を、格子の上の領域にする
+  frame(s, b) {
+    const k = G / s.L, x0 = Math.max(0, Math.round(b[0] * k)), y0 = Math.max(0, Math.round(b[1] * k)), x1 = Math.min(s.gw - 1, Math.round(b[2] * k) - 1), y1 = Math.min(s.gh - 1, Math.round(b[3] * k) - 1), bits = new Uint32Array(WORDS); let area = 0;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * G + x; bits[i >>> 5] |= 1 << (i & 31); area++; }
+    return { bits, area, x0, y0, x1, y1, edge: null, boxed: true, strict: true, box: b };
+  }
+  // 見比べた結果のとおりに直す。直した1枚ずつを、もとの番号とともに知らせる
+  revise(fix, add, picks, on) {
+    if (!this.last) return; const { scene, all, pick } = this.last, px = (b) => [(b[1] / 1000) * scene.w, (b[0] / 1000) * scene.h, (b[3] / 1000) * scene.w, (b[2] / 1000) * scene.h];
+    const send = (p, order, say) => { p.layer = 2; p.en = say?.en; p.order = order; on({ type: 'piece', piece: this.out(p, scene), instead: order }); };
+    for (const f of fix) {
+      const r = all[f.no - 1], old = r && pick.get(r); if (!old) continue;
+      if (f.act === 'drop') { if (r.cls === 0) continue; pick.delete(r); on({ type: 'gone', order: f.no }); continue; }
+      const alts = [old.i, ...(r.alts ?? []).filter((i) => i !== old.i)], i = f.act === 'swap' ? alts[f.to] : old.i; if (i === undefined) continue;
+      this.lib.used.fill(0);
+      const q = { ...r, ...(f.act === 'move' ? this.frame(scene, px(f.box)) : {}), picks: [i], part: undefined, cut: null }, p = this.choose(scene, q); if (!p || (p.i !== i && f.act === 'swap')) continue;
+      pick.set(r, p); send(p, f.no, r.say);
+    }
+    add.forEach((t, k) => {
+      if (!picks[k]?.length) return; this.lib.used.fill(0);
+      const cls = HUMAN.test(t.names[t.names.length - 1]) ? 0 : undefined, r = { ...this.frame(scene, px(t.box)), cls, say: t, picks: picks[k], e: new Float32Array(D), hint: this.lib.names.match(t.names) }, p = this.choose(scene, r); if (!p) return;
+      // 奥行きの近い物のすぐ手前に入れる
+      let at = 0; all.forEach((o, n) => { if ((o.say?.depth ?? 5) <= t.depth) at = Math.max(at, n + 1); });
+      send(p, at + 0.1 * (k + 1), t);
+    });
   }
 
   // 写真の側の3段の代表色

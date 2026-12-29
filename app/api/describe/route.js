@@ -6,7 +6,7 @@ import { KINDS } from '../../../public/engine/kinds.js';
 import { ask, guard, say, words } from '../../../lib/ask.js';
 
 export const runtime = 'nodejs';
-export const maxDuration = 20;
+export const maxDuration = 40;
 
 const MAX = 400e3, FACING = ['left', 'right', 'front', 'back', 'none'];
 const SURFACE = Object.keys(AREAS).filter((k) => !['夜空', '布団', 'カーテン'].includes(k)), KIND = Object.keys(KINDS), STAGE = Object.keys(STAGES);
@@ -54,7 +54,7 @@ export async function POST(req) {
   if (img.length > MAX || img.length < 100 || img[0] !== 0xff || img[1] !== 0xd8) return say(400);
   try {
     const en = req.headers.get('x-lang') === 'en';
-    const out = await ask(key, [{ type: 'text', text: PROMPT(en) }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${img.toString('base64')}` } }], 'scene', schema(en), 5000, 17e3, 0.4);
+    const out = await ask(key, [{ type: 'text', text: PROMPT(en) }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${img.toString('base64')}` } }], 'scene', schema(en), 7000, 33e3, 0.4);
     const num = (v, max) => Math.max(0, Math.min(max, Number(v) || 0)), one = (v) => words([v], 1)[0] ?? '';
     const things = (Array.isArray(out.things) ? out.things : []).slice(0, 24).map((t) => ({
       names: [one(t.n), one(t.t)].filter(Boolean), look: one(t.l), search: words(t.s, 5, 20), like: words(t.m, 2, 20), en: one(t.e), kind: KIND.includes(t.t) ? t.t : '',
