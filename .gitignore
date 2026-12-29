@@ -7,3 +7,6 @@ public/ort
 # いらすとやの素材。大きいので別の置き場所(R2など)に上げる
 materials
 public/irasutoya
+
+# 鍵
+.env*
