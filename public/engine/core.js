@@ -96,7 +96,9 @@ const areas0 = (r) => r.strict; // 同じ人の絵を並べない
 // 題名の性別と年代が、説明と食い違わないか
 const ok = (title, type) => { const F = /女|婆/.test(type), kid = /子$|赤/.test(type), old = /爺|婆/.test(type), f = /女|おばさん|婆|ばあ|母|メイド/.test(title), m = /男|おじさん|爺|じい|父/.test(title); return !(F && m && !f) && !(!F && f && !m) && !(!kid && /の子|少年|少女|子供|赤ちゃん|小学生/.test(title)) && !(!old && /爺|婆|じい|ばあ|老人|高齢/.test(title)); };
 const fits = (title, type) => { const f = /女|おばさん|婆/.test(title), old = /爺|婆/.test(title), kid = /子|少年|少女/.test(title), F = /女|婆/.test(type); return f === F && old === /爺|婆/.test(type) && kid === /子$/.test(type); };
-const LOW = new Set(['道路', '石畳', 'タイル', '芝生', '土', '砂', '水', '雪', '木の床', '砂利', '畳', 'カーペットの床', '歩道', '横断歩道']); // 地面や床。上へは広がりにくくする
+// 面そのものの色。空や水や草は写真の色を測ったほうがよい。暗い写真でも、測った色を使う
+const hue = (a, s) => (/空|水|森|芝生|街並み|横断歩道/.test(a.kind) || (s.mean ??= dim(s.rgb)) < 70 ? null : hex(a.color));
+const LOW = new Set(['道路', '石畳', 'タイル', '芝生', '土', '砂', '水', '雪', '木の床', '砂利', '畳', 'カーペットの床', '歩道', '横断歩道', '机の上', '木の机の上']); // 地面や床。上へは広がりにくくする
 const BABY = LIST.findIndex((t) => t.en === 'a person holding a baby or a pet');
 const BANDS = [[0, 0.17], [0.42, 0.67], [0.7, 0.95]];
 
@@ -774,7 +776,7 @@ export class Engine {
     areas.forEach((a, k) => {
       const bits = new Uint32Array(WORDS), px = [[], [], []]; let area = 0;
       for (let i = 0; i < N; i++) if (own[i] === k) { bits[i >>> 5] |= 1 << (i & 31); area++; if (!hide[i]) { const q = (((i / G) | 0) * s.gw + (i % G)) * 4; for (let c = 0; c < 3; c++) px[c].push(s.rgb[q + c]); } }
-      if (area > 40) out.push({ kind: a.kind, side: a.side, v: a.v, bits, area, rgb: px.map((v) => (v.length ? v.sort((x, y) => x - y)[v.length >> 1] : 128)) });
+      if (area > 40) out.push({ kind: a.kind, side: a.side, v: a.v, said: hue(a, s), bits, area, rgb: hue(a, s) ?? px.map((v) => (v.length ? v.sort((x, y) => x - y)[v.length >> 1] : 128)) });
     });
     // 部屋では、壁と床の境に幅木を入れて、角と奥行きを分かりやすくする
     const room = (k) => ['壁', '木の壁'].includes(areas[k]?.kind) && areas[k].side >= 2, floor = (k) => areas[k]?.side === SIDE.floor && ['木の床', 'カーペットの床', 'タイル', '畳'].includes(areas[k].kind);
@@ -828,7 +830,7 @@ export class Engine {
     // 空は、上下に折り返すと雲が逆さになるので、空の高さいっぱいの1枚にする
     if (a.kind === '空') { let y = s.gh - 1; while (y > 0) { let on = 0; for (let x = 0; x < s.gw; x += 4) on += bit(a.bits, y * G + x); if (on > s.gw / 16) break; y--; } tall = Math.max(size, ((y + 2) / G) * 1.01); }
     const i = this.lib.names?.list.indexOf(title) ?? -1;
-    return i < 0 ? null : { i, x: s.gw / 2, y: s.gh / 2, w: s.gw, h: s.gh, rot: 0, flip: 0, clip: a.bits, area: a.area, fill: { crop, size: tall, rgb: a.kind === '幅木' || a.kind === '縁石' ? a.rgb : a.rgb.map((c) => (a.side === SIDE.top ? c + (255 - c) * 0.24 : c * (LIGHTING[a.side] ?? 1))), kind: a.kind, side: a.side ?? SIDE.front, v: this.point(a), night: (s.mean ??= dim(s.rgb)) < 55 } };
+    return i < 0 ? null : { i, x: s.gw / 2, y: s.gh / 2, w: s.gw, h: s.gh, rot: 0, flip: 0, clip: a.bits, area: a.area, fill: { said: !!a.said, crop, size: tall, rgb: a.kind === '幅木' || a.kind === '縁石' ? a.rgb : a.rgb.map((c) => (a.side === SIDE.top ? c + (255 - c) * 0.24 : c * (LIGHTING[a.side] ?? 1))), kind: a.kind, side: a.side ?? SIDE.front, v: this.point(a), night: (s.mean ??= dim(s.rgb)) < 55 } };
   }
 
   // 街並みや人混みを、たくさんの絵で奥から手前へ埋める。1枚ずつではなく、数列ごとにまとめて返す

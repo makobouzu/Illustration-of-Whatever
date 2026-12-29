@@ -38,11 +38,11 @@ function stencil({ bits, w, h }) {
 const sheet = (c) => Object.assign(document.createElement('canvas'), { width: c.width, height: c.height });
 
 // 面に敷く1枚分。素材の一部を写真の色に寄せ、継ぎ目が出ないように上下左右へ折り返す
-function tile(img, { crop: [a, b, c, d], size, rgb, kind, night, side, v }, long, area) {
+function tile(img, { crop: [a, b, c, d], size, rgb, kind, night, said, side, v }, long, area) {
   const sw = Math.round((c - a) * img.naturalWidth), sh = Math.round((d - b) * img.naturalHeight), one = Object.assign(document.createElement('canvas'), { width: sw, height: sh }), g = one.getContext('2d');
   g.drawImage(img, Math.round(a * img.naturalWidth), Math.round(b * img.naturalHeight), sw, sh, 0, 0, sw, sh);
   const px = g.getImageData(0, 0, sw, sh), m = [0, 0, 0]; for (let i = 0; i < px.data.length; i += 4) for (let k = 0; k < 3; k++) m[k] += px.data[i + k];
-  tint(px.data, m.map((v) => v / (sw * sh)), rgb, kind, night); g.putImageData(px, 0, 0);
+  tint(px.data, m.map((v) => v / (sw * sh)), rgb, kind, night, said); g.putImageData(px, 0, 0);
   if (v) { const [W, H] = area.map((n) => Math.round(n / 2)), c0 = Object.assign(document.createElement('canvas'), { width: W, height: H }), o = plane({ data: px.data, w: sw, h: sh }, { size, side, v, kind }, W, H); c0.getContext('2d').putImageData(new ImageData(o, W, H), 0, 0); return c0; }
   const h = Math.round(size * long), w = Math.round((h * sw) / sh), two = Object.assign(document.createElement('canvas'), { width: w * 2, height: h * 2 }), t = two.getContext('2d');
   t.imageSmoothingQuality = 'high'; for (const x of [0, 1]) for (const y of [0, 1]) { t.setTransform(x ? -1 : 1, 0, 0, y ? -1 : 1, x ? w * 2 : 0, y ? h * 2 : 0); t.drawImage(one, 0, 0, w, h); }

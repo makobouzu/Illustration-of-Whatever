@@ -15,7 +15,7 @@ const obj = (properties) => ({ type: 'object', additionalProperties: false, requ
 // 返事を早くするため、項目名は1文字にして、あとで読みやすい名前に直す
 const schema = (en) => obj({
   g: { type: 'string', enum: [...STAGE, 'なし'] }, h: int,
-  areas: list(obj({ kind: { type: 'string', enum: SURFACE }, side: { type: 'string', enum: SIDES }, v: list(int, 2, 2), poly: list(list(int, 2, 2), 8, 3) }), 7),
+  areas: list(obj({ kind: { type: 'string', enum: SURFACE }, side: { type: 'string', enum: SIDES }, v: list(int, 2, 2), c: str, poly: list(list(int, 2, 2), 8, 3) }), 7),
   things: list(obj({ n: str, t: str, l: str, s: list(str, 5, 2), m: list(str, 2), ...(en ? { e: str } : {}), b: list(int, 4, 4), d: int, f: { type: 'string', enum: Object.keys(FACING) }, p: { type: 'string', enum: Object.keys(POSE) }, c: str }), 24, 0),
 });
 const PROMPT = (en) => `この写真を、いらすとやの素材だけで描き直します。まず舞台になる背景を1枚選び、その上に「物」をたくさん置きます。
@@ -31,6 +31,8 @@ areas(面): 画面の下地になる広い面を、最大7個。同じ向き・�
 - poly: その面の輪郭を、角の点 [上, 左] を順につないだ多角形で答える(3〜8点、画像全体を0〜1000とした整数)。手前の物に隠れた所も、面が続いているとみなして含める。面どうしは隙間なく接し、部屋の角や、壁と床、壁と天井の境目の線が正確に合うようにする。画面の端まで続く面は、端(0や1000)まで含める。
 - side: 面の向き。床や地面は「下」、天井は「上」、奥へ向かって遠ざかる左側の壁は「左」、右側の壁は「右」、まっすぐこちらを向いた壁は「正面」、空や遠くの景色は「遠景」。部屋の角が写っているときは、角の左の壁と右の壁を必ず別の面にし、角より左を「左」、右を「右」とする。
 - v: 消失点 [上, 左]。その面の上で奥へ向かう平行な線(壁なら天井や床との境目、窓の上下の辺。床なら板や壁際の線)を延ばして集まる点。画面の外でもよい(-3000〜4000)。「正面」と「遠景」では [500, 500]。
+- c: その面そのものの色を、影や照明の色かぶりを除いて、3桁の16進数で(例 青いカーペット 269、黒い天板 222、白い壁 eee)。
+- 机やテーブルの上を近くから写した写真では、天板を「机の上」(木目が見えれば「木の机の上」)という面にする。side は「下」、輪郭は天板の縁に正確に合わせる。机の外に床が見えていれば、その床を必ず別の面にする。天板を床や壁の面にまとめない。その机は物に入れない。
 - 「街並み」は、屋上や屋根まで見える建物が10棟以上並ぶ、遠くからの眺めにだけ使う。その中で目立つ建物は、物としても8棟ほど挙げる。
 - 近くの建物が画面からはみ出して一部だけ写っているときも、建物を1棟ずつ物に入れる(t は お店 ビル マンション 家 など、様子に近いもの。b は写っている範囲いっぱい、下の端は地面に接する所)。その建物の窓や壁は別に挙げない。シャッター、入口、階段、看板、日よけ、貼り紙は物に入れる。
 - 街なかで、車道の脇に歩道が写っていれば、車道を「道路」、歩道を「歩道」として必ず別の面にし、縁石の線に沿って分ける。どちらも side は「下」。
@@ -83,7 +85,7 @@ export async function POST(req) {
     })).filter((t) => t.names.length && !/^(縁石|歩道|車道|路面|地面|マンホール|舗装|アスファルト|段差|白線|横断歩道)$/.test(t.names[t.names.length - 1]) && t.box.length === 4 && t.box[2] - t.box[0] > 8 && t.box[3] - t.box[1] > 8);
     const at = (q) => [Math.max(-4000, Math.min(5000, Number(q[0]) || 0)), Math.max(-4000, Math.min(5000, Number(q[1]) || 0))];
     const areas = (Array.isArray(out.areas) ? out.areas : []).filter((a) => SURFACE.includes(a.kind) && Array.isArray(a.poly)).slice(0, 7).map((a) => ({
-      kind: a.kind, side: SIDES.indexOf(a.side), v: Array.isArray(a.v) && a.v.length === 2 ? at(a.v) : null, poly: a.poly.filter((q) => Array.isArray(q) && q.length === 2).slice(0, 8).map((q) => q.map((v) => num(v, 1000))),
+      kind: a.kind, side: SIDES.indexOf(a.side), color: /^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(a.c ?? '').replace('#', '')) ? String(a.c).replace('#', '') : '', v: Array.isArray(a.v) && a.v.length === 2 ? at(a.v) : null, poly: a.poly.filter((q) => Array.isArray(q) && q.length === 2).slice(0, 8).map((q) => q.map((v) => num(v, 1000))),
     })).filter((a) => a.poly.length > 2);
     const stage = STAGES[out.g] ? { name: out.g, line: num(out.h, 1000) || 600 } : null;
     put({ done: { stage, areas, things } });
