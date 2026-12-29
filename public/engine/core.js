@@ -549,7 +549,7 @@ export class Engine {
     for (let q = 0; q < pts.length; q += 2) { const g = (pts[q + 1] * G + pts[q]) * 3; sd += (s.lab[g] - m[0]) ** 2 + (s.lab[g + 1] - m[1]) ** 2 + (s.lab[g + 2] - m[2]) ** 2; } sd = Math.sqrt(sd / n);
     // 平らな面ほど、込み入った絵を避ける。小さい面なら柄があっても目立たない
     const quiet = Math.max(0, 11 - sd * 0.45) * Math.min(1, Math.sqrt(n * st * st / (s.gw * s.gh)) * 5);
-    const cx = (r.x0 + r.x1 + 1) / 2, cy = (r.y0 + r.y1 + 1) / 2, bad = (i) => (lib.flag[i] & (FLAG.plain | FLAG.group) ? 8 : 0) + (lib.flag[i] & FLAG.human ? 5 : 0) + lib.used[i] * 5 + (lib.flag[i] >>> 6) * quiet;
+    const cx = (r.x0 + r.x1 + 1) / 2, cy = (r.y0 + r.y1 + 1) / 2, bad = (i) => (lib.flag[i] & (FLAG.plain | FLAG.group) ? 8 : 0) + (lib.flag[i] & FLAG.letter ? 14 : 0) + (lib.flag[i] & FLAG.human ? 5 : 0) + lib.used[i] * 5 + (lib.flag[i] >>> 6) * quiet;
     const v = new Float32Array(lib.n), w = new Float32Array(lib.n), spot = new Uint8Array(lib.n);
     for (let i = 0; i < lib.n; i++) {
       const f = bad(i);
@@ -647,6 +647,8 @@ export class Engine {
       for (let i = 0; i < n; i++) sem[i] = like[i] * 1.2 + this.sim(q, i) * (r.cls === 0 ? 1.5 : 1.1) + (r.tags ? lib.agree(r.tags, i, r.cls !== 0) * r.sure : 0) - this.shade(tone, i, r) * 0.006 - (r.cls === 0 && !lib.skin[i] ? 0.6 : 0) - (r.cls > 23 && lib.flag[i] & (FLAG.human | FLAG.group) ? 0.6 : 0);
       // 傘を差す、ラケットを持つなど、一緒に写っている物が描かれた人の絵を選びやすくする
       if (r.near?.size && r.cls === 0) for (let i = 0; i < n; i++) { const w = lib.rec[i * REC + 3], a = (w >>> 8) & 255, b = (w >>> 16) & 255; if (r.near.has(a) || r.near.has(b)) sem[i] += 0.5; }
+      // 説明文との近さ(偏差値)。写真を言葉で説明するAIを前に置いたときに使う
+      if (r.hint) for (let i = 0; i < n; i++) sem[i] += Math.min(6, r.hint[i]) * 0.45;
       top = topk(sem, 160);
     } else {
       // 分からない物：意味と見た目の両方から候補を出す。照明がUFOになるのはここ
