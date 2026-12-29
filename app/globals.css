@@ -45,7 +45,7 @@ main.whole>canvas{object-fit:contain}
 .ring circle{stroke:#e6dfda;stroke-width:4}
 .ring .run{stroke:var(--ink);transition:stroke-dasharray .2s}
 .message{position:absolute;left:24px;right:24px;top:50%;transform:translateY(-50%);max-width:320px;margin:auto;background:#fff;border-radius:16px;padding:24px;text-align:center}
-.message button{margin-top:16px;height:48px;padding:0 24px;border:2px solid var(--ink);border-radius:24px;font-weight:700}
+.message button{display:block;width:100%;margin-top:16px;height:48px;padding:0 24px;border:2px solid var(--ink);border-radius:24px;font-weight:700}
 #about{position:absolute;inset:0;display:grid;align-items:end}
 #shade{position:absolute;inset:0;background:rgba(0,0,0,.4)}
 #sheet{position:relative;width:100%;max-width:480px;max-height:calc(100dvh - var(--t) - 16px);overflow:auto;margin:0 auto;background:#fff;border-radius:24px 24px 0 0;padding:24px 24px max(24px,var(--b));display:grid;gap:16px;font-size:14px;animation:rise .2s ease-out}

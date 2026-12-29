@@ -357,7 +357,8 @@ export class Engine {
       const picks = await opt.picks; if (picks) for (const o of objects) { const k = told.things.indexOf(o.say); if (k >= 0 && picks[k]) o.picks = picks[k]; }
       // 説明の色と違う素材が選ばれていて、同じ種類に色の合う素材があれば、そちらを先にする
       if (picks) for (const o of objects) {
-        const w = o.picks?.length && o.say?.kind && (o.say.look + o.say.names[0]).match(/紺|黒|白|赤|水色|青|緑|黄|オレンジ|橙|茶|木製|ピンク|桃|灰|グレー|銀/)?.[0], want = w && ({ 紺: '紺青黒', 黒: '黒紺', 水色: '水青', オレンジ: '橙', 木製: '茶橙', ピンク: '桃', グレー: '灰', 銀: '灰白', 青: '青紺水' }[w] ?? w); this.table();
+        if (!o.picks?.length || !o.say?.kind) continue;
+        const w = (o.say.look + o.say.names[0]).match(/紺|黒|白|赤|水色|青|緑|カーキ|オリーブ|黄|金色|オレンジ|橙|茶|木製|ベージュ|クリーム|ピンク|桃|灰|グレー|銀/)?.[0], want = w && ({ 紺: '紺青黒', 黒: '黒紺', 水色: '水青', オレンジ: '橙', 木製: '茶橙', ピンク: '桃', カーキ: '緑', オリーブ: '緑', ベージュ: '茶白', クリーム: '白黄', 金色: '黄', グレー: '灰', 銀: '灰白', 青: '青紺水' }[w] ?? w); this.table();
         const pool = want ? (KINDS[o.say.kind] ?? []).flatMap((t) => this.titles.get(t)?.[0] ?? []) : [], hit = (i) => [...this.hue(i)].slice(0, this.hue(i)[0] === '灰' ? 2 : 1).some((c) => want.includes(c));
         if (pool.includes(o.picks[0]) && !hit(o.picks[0])) { const at = [...o.picks.slice(1), ...pool].find((i) => pool.includes(i) && hit(i)); if (at !== undefined) o.picks = [at, ...o.picks.filter((i) => i !== at)].slice(0, 3); }
       }
@@ -378,7 +379,8 @@ export class Engine {
     // 人は、一緒に写っている物ごと描かれた絵を優先して先に決める。手に持った物は、その絵に任せて重ねない
     const pick = new Map(), folks = [];
     for (const r of [...all].sort((a, b) => (a.cls === 0 ? 0 : 1) - (b.cls === 0 ? 0 : 1) || (areas ? b.area - a.area : 0))) {
-      const p = this.choose(scene, r); if (!p) continue;
+      // 1つの物で失敗しても、残りは描き続ける
+      let p = null; try { p = this.choose(scene, r); } catch (e) { console.warn('choose', r.say?.names[0], e); } if (!p) continue;
       if (r.cls > 0 && !(r.strict && r.area > gw * gh * 0.03) && this.held(p, r, folks, gh)) continue;
       if (r.cls === 0 && !r.part) folks.push([p, r]);
       this.lib.used[p.i]++; pick.set(r, p);

@@ -143,7 +143,9 @@ export default function Whatever() {
     w.onerror = broke;
     return (worker.current = w);
   };
-  const broke = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); setError('fail'); };
+  const broke = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); setNames([]); setTag(null); clearTimeout(alarm.current); setError('fail'); };
+  // 途中で止まったときは、同じ写真でもう一度描く
+  const redo = () => { const c = shot.current, o = sheet(c); o.getContext('2d').drawImage(c, 0, 0); shoot(o, whole).catch(() => setError('fail')); };
 
   // 届いた順に1枚ずつ、写真の上へ貼っていく
   const add = (p, id, title, titles) => {
@@ -237,10 +239,10 @@ export default function Whatever() {
     const im = new Image(); im.src = URL.createObjectURL(f);
     try { await im.decode(); await shoot(im); } catch { setError('photo'); } finally { URL.revokeObjectURL(im.src); }
   };
-  const shoot = async (im) => {
-    const v = im ?? video.current, sw = im ? im.naturalWidth : v.videoWidth, sh = im ? im.naturalHeight : v.videoHeight;
+  const shoot = async (im, full = !!im) => {
+    const v = im ?? video.current, sw = im ? im.naturalWidth || im.width : v.videoWidth, sh = im ? im.naturalHeight || im.height : v.videoHeight;
     if (!sw || (!im && !on)) return;
-    setWhole(!!im); setError(null);
+    setWhole(full); setError(null);
     const a = im ? sw / sh : innerWidth / innerHeight, w = Math.round(a >= 1 ? LONG : LONG * a), h = Math.round(a >= 1 ? LONG / a : LONG);
     const c = shot.current, o = canvas.current; o.width = c.width = Math.round((w * OUT) / LONG); o.height = c.height = Math.round((h * OUT) / LONG);
     const g = c.getContext('2d'), k = Math.max(c.width / sw, c.height / sh);
@@ -296,7 +298,7 @@ export default function Whatever() {
         <button ref={info} className="round" aria-label={t.about} onClick={() => setAbout(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10.5v7" /><path d="M12 6.5v.01" strokeWidth="3" /></svg></button>
       </header>
 
-      {error && <div className="message" role="alert"><p>{t[error]}</p><button onClick={() => openCamera(facing)}>{t.retry}</button></div>}
+      {error && <div className="message" role="alert"><p>{t[error]}</p>{error === 'fail' ? <><button onClick={redo}>{t.redo}</button><button onClick={cancel}>{t.back}</button></> : <button onClick={() => openCamera(facing)}>{t.retry}</button>}</div>}
 
       <nav inert={about}>
         {mode === 'live' ? <>
@@ -305,7 +307,7 @@ export default function Whatever() {
           {many && <button className="round flip" aria-label={t.flip} onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}><Icon d={FLIP} /></button>}
         </> : mode === 'work' && <div className="round big"><Ring p={p ?? 0} />{now && <img src={now} alt="" />}</div>}
       </nav>
-      {mode === 'work' && !tag && <Typed key={job.current} names={names} lang={lang} ready={load != null ? `${t.prepare} ${Math.round(load * 100)}%` : ''} />}
+      {mode === 'work' && !tag && !error && <Typed key={job.current} names={names} lang={lang} ready={load != null ? `${t.prepare} ${Math.round(load * 100)}%` : ''} />}
       {tag && mode !== 'live' && !photo && <Tag tag={tag} frame={frame()} text={lang === 'ja' ? `${tag.ja}のイラスト` : `Illustration of ${tag.en || tag.ja}`} />}
       {mode === 'work' && thumbs && <img className="pip" src={thumbs[0]} alt="" />}
       {mode === 'done' && <button className="pip" inert={about} aria-label={photo ? t.showArt : t.showPhoto} onClick={() => setPhoto(!photo)}><img src={thumbs[photo ? 1 : 0]} alt="" /></button>}
