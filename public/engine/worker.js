@@ -1,6 +1,7 @@
 import * as ort from '/ort/ort.wasm.min.mjs';
 import { Engine, Library } from './core.js';
 import { Names, faces } from './names.js';
+import { plain } from './kinds.js';
 
 ort.env.wasm.wasmPaths = '/ort/';
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
@@ -70,15 +71,25 @@ async function open(remote) {
 const load = (remote) => (ready ??= (async () => { await open(remote); for (const k of ['det', 'face', 'enc', 'dec', 'clip']) for (const f of MODELS[k]) await part(f); send({ type: 'ready' }); })().catch((e) => { ready = null; got = 0; throw e; }));
 
 // 縮めた写真をサーバーのAIに見せ、写っている物の説明を受け取る。届かなければ、端末の中の判断だけで描く
+async function choose(things) {
+  if (!things.length || !lib.names) return null;
+  try {
+    const at = engine.shortlist(things), body = JSON.stringify({ things: things.map((t, k) => ({ name: [...new Set([t.names[0], t.names[t.names.length - 1]])].join('・'), look: t.look, facing: t.facing, titles: at[k].map((i) => plain(lib.names.list[i])) })) });
+    const r = await fetch('/api/choose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(13000) }); if (!r.ok) return null;
+    return (await r.json()).picks.map((p, k) => p && p.map((n) => at[k][n]));
+  } catch { return null; }
+}
 async function tell(jpeg, job) {
   if (!jpeg) return null;
   const list = titles?.();
-  try { const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg, signal: AbortSignal.timeout(17000) }); if (!r.ok) return null; const d = await r.json(); send({ type: 'told', job, things: d.things.map(({ names, en }) => ({ ja: names[0], en })) }); await list; return d; } catch { await list; return null; }
+  try { const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg, signal: AbortSignal.timeout(19000) }); if (!r.ok) return null; const d = await r.json(); send({ type: 'told', job, things: d.things.map(({ names, en }) => ({ ja: names[0], en })) }); await list;
+    // 描く作業と並行して、素材選びのAIに候補を見せる
+    d.picks = choose(d.things); return d; } catch { await list; return null; }
 }
 
 self.onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'load') await load(m.remote);
-    if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg, m.job)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send({ ...e, job: m.job }), { told }); }
+    if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg, m.job)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send(e.type === 'piece' && lib.names && e.piece.layer === 2 ? { ...e, job: m.job, title: lib.names.list[e.piece.i] } : { ...e, job: m.job }), { told, picks: told.then((d) => d?.picks) }); }
   } catch (e) { send({ type: 'error', job: m.job, message: String(e?.message ?? e) }); }
 };

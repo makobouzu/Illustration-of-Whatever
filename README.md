@@ -87,3 +87,4 @@ makobouzu (Makoto Amano)
 - 面は `public/engine/areas.js` の素材を、写真の色に寄せて敷く。物の素材は形も色も変えない(大きさ・左右・縦横の比だけ合わせる)。
 - よく写る物に使う素材は `public/engine/kinds.js` で決めている。変な素材が選ばれたら、ここを直す。
 - 名前に合う素材がない物は描かない。
+- 素材は2段階で選ぶ。`/api/describe` が写真を見て物の名前と検索語を答え、その語で集めた候補の題名を `/api/choose` が読んで選ぶ(こちらに写真は送らない)。最後に形・向き・色で1枚に決める。頼み方の文は `app/api/describe/route.js` と `lib/choose.js`。
