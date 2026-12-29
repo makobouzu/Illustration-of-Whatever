@@ -80,6 +80,17 @@ async function choose(things, test) {
     return (await r.json()).picks.map((p, k) => p && p.map((n) => at[k][n]));
   } catch { return null; }
 }
+// 並んだ窓や椅子など、同じ種類で色と大きさの近い物には、同じ素材を使う
+function alike(things, picks) {
+  if (!picks) return picks; const seen = [], size = (t) => (t.box[2] - t.box[0]) * (t.box[3] - t.box[1]);
+  const close = (a, b) => { const f = (c) => (c?.length === 3 ? [...c].map((x) => parseInt(x, 16) * 17) : null), x = f(a.color?.[0]), y = f(b.color?.[0]); return !x || !y || Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) < 90; };
+  things.forEach((t, k) => {
+    const type = t.names[t.names.length - 1]; if (!picks[k]?.length || !/窓|椅子|イス|ソファ|照明|ライト|ランプ|街灯|机|テーブル|柱|棚|ドア|シャッター|信号|提灯|ポール|柵|便器|自動販売機/.test(type)) return;
+    const o = seen.find((q) => q.type === type && close(q.t, t) && Math.max(size(q.t), size(t)) < Math.min(size(q.t), size(t)) * 4 && (q.t.box[3] - q.t.box[1]) / (q.t.box[2] - q.t.box[0]) / ((t.box[3] - t.box[1]) / (t.box[2] - t.box[0])) < 2.6 && (q.t.box[3] - q.t.box[1]) / (q.t.box[2] - q.t.box[0]) / ((t.box[3] - t.box[1]) / (t.box[2] - t.box[0])) > 0.38);
+    if (o) { picks[k] = [picks[o.k][0], ...picks[k].filter((i) => i !== picks[o.k][0])].slice(0, 4); t.twin = o.t.twin = true; } else seen.push({ type, t, k });
+  });
+  return picks;
+}
 async function tell(jpeg, job, lang, test, remote) {
   if (!jpeg) return null;
   // 素材やモデルの読み込みを待たずに、すぐ写真を送る。名前は届いた分から画面に出す
@@ -94,7 +105,7 @@ async function tell(jpeg, job, lang, test, remote) {
     }
     await list; if (!d) return null;
     // 描く作業と並行して、素材選びのAIに候補を見せる
-    d.picks = choose(d.things, test); return d;
+    d.picks = choose(d.things, test).then((p) => alike(d.things, p)); return d;
   } catch { await list; return null; }
 }
 

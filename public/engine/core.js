@@ -425,7 +425,7 @@ export class Engine {
 
   out(p, s) {
     const k = s.L / G;
-    return { i: p.i, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k, rot: p.rot, flip: p.flip, layer: p.layer, order: p.order ?? 0, named: !!p.named, area: p.area || 0, cls: p.cls, tags: p.tags, part: p.part, cut: p.cut ?? null, dye: p.dye ?? null, lean: p.lean ? { x: p.lean.x * k, y: p.lean.y * k } : null, fill: p.fill ?? null, en: p.en, clip: p.clip ? { bits: p.clip, w: s.gw, h: s.gh } : null };
+    return { i: p.i, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k, rot: p.rot, flip: p.flip, layer: p.layer, order: p.order ?? 0, named: !!p.named, area: p.area || 0, cls: p.cls, tags: p.tags, part: p.part, cut: p.cut ?? null, dye: p.dye ?? null, shade: !!p.shade, lean: p.lean ? { x: p.lean.x * k, y: p.lean.y * k } : null, fill: p.fill ?? null, en: p.en, clip: p.clip ? { bits: p.clip, w: s.gw, h: s.gh } : null };
   }
 
   // 写真の中の囲み(px)を、格子の上の領域にする
@@ -629,7 +629,7 @@ export class Engine {
       }
       on({ type: 'scan', done: 2, total: 2 });
       const stage = STAGES[told.stage?.name]?.deep && keep.some((o) => o.cls > 0 && o.cls < 8 && o.area > total * 0.004) ? null : this.stage(s, told, keep); if (stage) return { objects: keep.filter((o) => !/雲|空$/.test(o.say?.names.join() ?? '')), parts: [], surfaces: [], told, areas: [], stage };
-      if (told.areas.length) told.areas.forEach((a) => a.poly && this.turn(a));
+      if (told.areas.length) told.areas.forEach((a) => { if (a.poly) { this.turn(a); this.away(a); } });
       if (told.areas.length && told.areas.every((a) => a.poly)) return { objects: keep, parts: [], surfaces: [], told, areas: this.flood(s, told.areas, [], keep, []) };
       // 天井と壁、左右の壁のように、同じ種類でも明るさの違う面を見分けるため、格子状に点を打って形を集める
       const grid = [], planes = [], nx = rw > rh ? 7 : 5, ny = rw > rh ? 5 : 7; for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) grid.push([((x + 0.5) / nx) * rw, ((y + 0.5) / ny) * rh]);
@@ -802,9 +802,19 @@ export class Engine {
   }
   // 横を向いた壁に付いた窓やポスターは、壁と一緒に傾ける
   lean(s, areas, r, p) {
+    // 床や地面に立つ物には、足元に淡い影を落として、浮いて見えないようにする
+    if (areas && !p.clip && !p.rot) {
+      const name = r.say?.names[r.say.names.length - 1] ?? '', foot = p.y + p.h / 2, y = Math.round(foot) + 1, x = Math.max(0, Math.min(s.gw - 1, Math.round(p.x)));
+      if (y < s.gh - 1 && y > 0 && !FLAT.test(name) && !HOUSE.test(name) && !/照明|ライト|ランプ|信号|日よけ|旗|雲|空|葉|枝|エアコン|換気|鳥|飛行機|じゅうたん|ラグ|マット|山|森|日除け|電線/.test(name) && areas.some((a) => a.side === SIDE.floor && a.kind !== '水' && bit(a.bits, y * G + x))) p.shade = true;
+    }
     if (!areas || r.cls === 0 || p.clip || !FLAT.test(r.say?.names[r.say.names.length - 1] ?? '')) return;
     const at = Math.max(0, Math.min(s.gh - 1, Math.round(p.y))) * G + Math.max(0, Math.min(s.gw - 1, Math.round(p.x))), w = areas.find((a) => (a.side === SIDE.left || a.side === SIDE.right) && bit(a.bits, at)), v = w && this.point(w);
     if (v) p.lean = { x: v[1] * s.gw, y: v[0] * s.gh };
+  }
+  // 消失点が壁の奥の端に近すぎると、端の物が極端につぶれて見えるので、少し離す
+  away(a) {
+    if (!a.v || (a.side !== SIDE.left && a.side !== SIDE.right)) return; const xs = a.poly.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), gap = Math.max(120, (x1 - x0) * 0.5);
+    a.v = [a.v[0], a.side === SIDE.left ? Math.max(a.v[1], x1 + gap) : Math.min(a.v[1], x0 - gap)];
   }
   // 面の消失点を確かめる。面の中や近すぎる所にあるときは、遠近を付けない
   point(a) {
@@ -834,7 +844,7 @@ export class Engine {
         const g = (gy * G + gx) * 3; let win = -1, best = 1e9;
         for (const i of pool) { const v = Math.hypot((lib.mean[i * 3] - s.lab[g]) * 0.5, lib.mean[i * 3 + 1] - s.lab[g + 1], lib.mean[i * 3 + 2] - s.lab[g + 2]) + (used.get(i) ?? 0) * 11 + (i === last ? 60 : 0) + rnd() * 26; if (v < best) { best = v; win = i; } }
         const k = h * (0.85 + rnd() * 0.3), w = k * lib.aspect[win]; used.set(win, (used.get(win) ?? 0) + 1); last = win; n++;
-        row.push({ i: win, x: x + w / 2, y: y - k / 2, w, h: k, rot: 0, flip: wide || lib.flag[win] & FLAG.letter ? 0 : rnd() > 0.5 ? 1 : 0, layer: 1 }); x += w * (wide ? 0.92 : 0.8);
+        row.push({ i: win, x: x + w / 2, y: y - k / 2, w, h: k, rot: 0, flip: wide || lib.flag[win] & FLAG.letter ? 0 : rnd() > 0.5 ? 1 : 0, layer: 1, dye: !wide && lib.eye?.count[win] === 1 && 'au'.includes(lib.eye.range[win]) ? { to: [[0, 1, 2].map((c) => Math.round(s.rgb[(gy * s.gw + gx) * 4 + c] / 34) * 34)], folk: 0.42 } : null }); x += w * (wide ? 0.92 : 0.8);
       }
       if (row.length) rows.push(row);
     }
@@ -1072,7 +1082,7 @@ export class Engine {
     for (const i of top) {
       let f = this.fit(s, r, i);
       if (stretch) for (const k of [0.72, 0.85, 1.18, 1.4]) { const g = this.fit(s, r, i, null, k); if (g.v - Math.abs(Math.log(k)) * 0.12 > f.v) f = g; }
-      const score = sem[i] - (r.picks ? Math.max(0, r.picks.indexOf(i)) * 0.45 : 0) + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) + f.way * 0.3 + (lib.eye && r.say ? lib.eye.turn(i, aim(r.say.facing), lib.flag[i] & FLAG.letter) * 0.3 + (r.cls === 0 ? lib.eye.act(i, r.say.pose) * 0.25 : 0) : 0) - (lib.eye && r.cls === 0 && r.box && r.box[3] < s.h * 0.96 && 'uh'.includes(lib.eye.range[i]) ? 0.6 : 0) - Math.min(4, lib.used[i]) * (r.cls === 0 && areas0(r) ? 0.8 : known ? 0.16 : 0.4);
+      const score = sem[i] - (r.picks ? Math.max(0, r.picks.indexOf(i)) * 0.45 : 0) + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) + f.way * 0.3 + (lib.eye && r.say ? lib.eye.turn(i, aim(r.say.facing), lib.flag[i] & FLAG.letter) * 0.3 + (r.cls === 0 ? lib.eye.act(i, r.say.pose) * 0.25 : 0) : 0) - (lib.eye && r.cls === 0 && r.box && r.box[3] < s.h * 0.96 && 'uh'.includes(lib.eye.range[i]) ? 0.6 : 0) - (r.say?.twin ? 0 : 1) * Math.min(4, lib.used[i]) * (r.cls === 0 && areas0(r) ? 0.8 : known ? 0.16 : 0.4);
       if (!win || score > win.score) win = { ...f, i, score, sem: sem[i] };
     }
     // 形の合う絵がないかたまりは、面と同じように、絵の一部を形どおりに切り抜いて使う
@@ -1113,7 +1123,7 @@ export class Engine {
       // 向きと姿勢の合い具合。1人の人には、1人だけ描かれた絵を選ぶ
       const extra = (i) => (eye ? eye.turn(i, want, lib.flag[i] & FLAG.letter) * (human ? 0.22 : 0.12) + (live ? eye.act(i, t.pose) * 0.2 : 0) + (human && eye.count[i] > 1 ? -0.5 : 0) + (human && /女|婆/.test(type) && !/女|婆|ばあ|おばさん|母|スカート|ワンピース|ボブ|ロング|ポニー|お団子/.test(list[i] + eye.look[i]) ? -0.35 : 0) + (whole && 'uh'.includes(eye.range[i]) ? (whole > 0 ? -0.5 : 0.1) : 0) : 0);
       const said = eye ? eye.find([t.names[0], ...(t.search ?? []), ...String(t.look ?? '').split(/[、,。\s]/)]) : null;
-      if (!human) { const l = []; for (const w of [...new Set([t.kind, ...t.names])]) for (const k of KINDS[w] ?? []) for (const i of this.titles.get(k) ?? []) if (!l.includes(i)) l.push(i); l.slice(0, 16).map((i, k) => [i, extra(i) - k * 0.02]).sort((a, b) => b[1] - a[1]).slice(0, 10).forEach(([i]) => at.add(i)); }
+      if (!human) { const l = []; for (const w of [...new Set([t.kind, ...t.names])]) for (const k of KINDS[w] ?? []) for (const i of this.titles.get(k) ?? []) if (!l.includes(i) && !(eye && !live && eye.count[i] > 0 && eye.range[i] !== 'o')) l.push(i); l.slice(0, 16).map((i, k) => [i, extra(i) - k * 0.02]).sort((a, b) => b[1] - a[1]).slice(0, 10).forEach(([i]) => at.add(i)); }
       // 人は種類の名前(男性など)では探さない。動作や持ち物の言葉で探す
       const lists = [...new Set([t.names[0], ...(t.search ?? []), ...(human ? [] : [type])])].map((w) => { const l = find(w, live, eye ? 24 : 12, human ? type : null).filter((i) => fit(i) && (!eye || !human || eye.count[i] > 0)); return (eye ? l.map((i, k) => [i, extra(i) + Math.min(0.4, (said.get(i) ?? 0) * 0.12) - k * 0.03]).sort((a, b) => b[1] - a[1]).map(([i]) => i) : l).slice(0, 8); });
       // 題名にはなくても、絵の見た目が合う素材

@@ -50,9 +50,11 @@ function tile(img, { crop: [a, b, c, d], size, rgb, kind, night, side, v }, long
 }
 
 // 素材を、写真の物の色に染めた1枚にする
+const inks = new Map();
 function inked(img, { to, folk }) {
+  const key = `${img.src}|${to.join('/')}|${folk}`; if (inks.has(key)) return inks.get(key); if (inks.size > 90) inks.clear();
   const w = img.naturalWidth, h = img.naturalHeight, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
-  const px = g.getImageData(0, 0, w, h); if (!dye(px.data, w, h, to, folk)) return img; g.putImageData(px, 0, 0); return Object.assign(c, { naturalWidth: w, naturalHeight: h, src: img.src });
+  const px = g.getImageData(0, 0, w, h); if (!dye(px.data, w, h, to, folk)) { inks.set(key, img); return img; } g.putImageData(px, 0, 0); Object.assign(c, { naturalWidth: w, naturalHeight: h, src: img.src }); inks.set(key, c); return c;
 }
 
 // 「それ」のところに、見つけた物の名前を1文字ずつ入れては消す。文字は React を通さず直接書き換える
@@ -170,10 +172,12 @@ export default function Whatever() {
       const k = OUT / LONG; if (instead) erase(instead, true);
       if (title) { const h = { ja: title.replace(/の?イラスト/g, ''), en: p.en, x: (p.x * k) / c.width, y: (p.y * k) / c.height, w: (p.w * k) / c.width, h: (p.h * k) / c.height, z: p.order }; hits.current.push(h); if (p.layer === 2) setTag(h); }
       if (p.group) {
+        p.group.forEach((q, n) => { if (q.dye && i[n]) i[n] = inked(i[n], q.dye); });
         const c0 = p.group.map((q, n) => ({ ja: titles[n].replace(/の?イラスト/g, ''), x: (q.x * k) / c.width, y: (q.y * k) / c.height, w: (q.w * k) / c.width, h: (q.h * k) / c.height, z: -1e4 + p.order * 100 + n })); hits.current.push(...c0);
         await settle((g) => p.group.forEach((q, n) => { if (!i[n]) return; g.save(); g.translate(q.x * k, q.y * k); if (q.flip) g.scale(-1, 1); g.drawImage(i[n], (-q.w / 2) * k, (-q.h / 2) * k, q.w * k, q.h * k); g.restore(); }), p, id); return;
       }
       let draw = (g) => {
+        if (p.shade) { const w = p.w * k * 0.46, h = Math.min(w * 0.2, p.h * k * 0.09), y = (p.y + p.h / 2) * k - h * 0.35, s = g.createRadialGradient(0, 0, 0, 0, 0, 1); s.addColorStop(0, 'rgba(40,40,52,.34)'); s.addColorStop(0.6, 'rgba(40,40,52,.24)'); s.addColorStop(1, 'rgba(40,40,52,0)'); g.save(); g.translate(p.x * k, y); g.scale(w, h); g.fillStyle = s; g.beginPath(); g.arc(0, 0, 1, 0, 7); g.fill(); g.restore(); }
         g.save(); g.translate(p.x * k, p.y * k); g.rotate(p.rot); if (p.flip) g.scale(-1, 1);
         // 横を向いた壁の物は、縦に細く切って、消失点へ向かって高さを変える
         if (p.lean) { const n = 48, sw = i.naturalWidth / n, w = (p.w * k) / n, far = Math.abs(p.x - p.lean.x) || 1; for (let q = 0; q < n; q++) { const X = p.x + ((q + 0.5) / n - 0.5) * p.w, z = Math.max(0.55, Math.min(1.6, Math.abs(X - p.lean.x) / far)); g.drawImage(i, q * sw, 0, sw, i.naturalHeight, (q / n - 0.5) * p.w * k, (p.lean.y - p.y + (p.y - p.h / 2 - p.lean.y) * z) * k, w + 0.6, p.h * z * k); } g.restore(); return; }
