@@ -88,6 +88,9 @@ struct ContentView: View {
     }
 
     @ViewBuilder private func pip(_ size: CGSize) -> some View {
+        #if DEBUG
+        let _ = NSLog("PIP pip mode=\(studio.mode) photo=\(String(describing: studio.thumbs.photo?.size)) art=\(String(describing: studio.thumbs.art?.size)) size=\(size)")
+        #endif
         let image = studio.mode == .done && studio.photo ? studio.thumbs.art : studio.thumbs.photo
         if let image {
             // 描いている間は見せるだけ、できあがったら押して切り替えられる(Web版と同じ)

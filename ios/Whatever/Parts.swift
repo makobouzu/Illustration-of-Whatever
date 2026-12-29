@@ -31,6 +31,9 @@ struct Small: View {
         let ratio = max(0.1, image.size.width / max(1, image.size.height)), width = max(24, min(room.width * 0.24, room.height * 0.32 * ratio))
         Image(uiImage: image).resizable().frame(width: width, height: width / ratio)
             .clipShape(RoundedRectangle(cornerRadius: 5)).padding(3).background(Color.white, in: RoundedRectangle(cornerRadius: 8))
+            #if DEBUG
+            .background(GeometryReader { g in Color.clear.onAppear { NSLog("PIP small frame=\(g.frame(in: .global)) width=\(width) ratio=\(ratio)") }.onDisappear { NSLog("PIP small gone") } })
+            #endif
     }
 }
 
