@@ -305,7 +305,7 @@ export class Engine {
       // 遠くに見えるビル群は、1枚で済ませず、小さな建物をたくさん並べる
       for (const t of told.things) if (BLOCK.test(t.names.join())) {
         const f = this.frame(scene, t.b); if (f.area < 30) continue; const bh = f.y1 - f.y0 + 1, h = Math.max(L * 0.05, Math.min(bh * 0.55, L * 0.2));
-        send(this.scatter(scene, f.bits, f.x0, f.y0, f.x1, f.y1, () => h, TOWN, true, 40));
+        send(this.scatter(scene, f.bits, f.x0, f.y0, f.x1, Math.round(f.y1 - h * 0.5), () => h, TOWN, true, 40));
       }
       for (const t of told.things) if (MANY.test(t.names.join())) {
         const k = G / scene.L, x0 = Math.max(0, Math.round(t.b[0] * k)), y0 = Math.max(0, Math.round(t.b[1] * k)), x1 = Math.min(gw - 1, Math.round(t.b[2] * k)), y1 = Math.min(gh - 1, Math.round(t.b[3] * k)), bits = new Uint32Array(WORDS), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
