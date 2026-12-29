@@ -7,7 +7,7 @@ ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (na
 
 const MODELS = { det: ['det8.onnx'], face: ['face.onnx'], enc: ['enc.onnx'], dec: ['dec2.onnx'], clip: ['clip4.onnx.0', 'clip4.onnx.1'] };
 const TOTAL = 93e6, CACHE = 'whatever-models-3';
-let got = 0, lib = null, engine = null, ready = null, titles = null, japanese = false;
+let got = 0, lib = null, engine = null, ready = null, titles = null;
 const send = (m) => self.postMessage(m);
 
 async function get(url) {
@@ -52,7 +52,7 @@ caches.keys().then((ks) => ks.filter((k) => k.startsWith('whatever-models') && k
 // 素材の置き場所。大きな素材集は別のサーバー(R2など)に置き、その住所を渡す
 async function open(remote) {
   let base = null, meta = null;
-  for (const b of [remote, '/irasutoya', '/sample']) {
+  for (const b of [remote, '/irasutoya']) {
     if (!b) continue;
     try { const r = await fetch(`${b}/meta.json`); const m = r.ok && (await r.json()); if (m?.v === 2) { base = b; meta = m; break; } } catch {}
   }
@@ -63,7 +63,6 @@ async function open(remote) {
   const R = new Uint32Array(rec);
   lib = new Library({ rec: R, emb: new Int8Array(emb), thumb: new Uint16Array(thumb), proj: new Float32Array(proj), tag: tag && new Uint32Array(tag), note: note && new Int8Array(note), front: f(front), tagEmb: f(tags), conceptEmb: f(con), classEmb: f(cls), photoMean: Float32Array.from(pm) });
   engine = new Engine(run, lib);
-  japanese = base !== '/sample'; // 見本の素材(OpenMoji)は題名が英語なので、説明は頼まない
   titles = () => (lib.names ? null : get(`${base}/names.json${q}`).then((r) => r.json()).then((l) => { lib.names = new Names(l); }).catch(() => {}));
   const where = new Uint32Array(lib.n * 2); for (let i = 0; i < lib.n; i++) { where[i * 2] = R[i * 8 + 1]; where[i * 2 + 1] = R[i * 8 + 2]; }
   self.postMessage({ type: 'library', base, built: meta.built, where }, [where.buffer]);
@@ -79,6 +78,6 @@ async function tell(jpeg) {
 self.onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'load') await load(m.remote);
-    if (m.type === 'run') { const told = load(m.remote).then(() => (japanese ? tell(m.jpeg) : null)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send({ ...e, job: m.job }), { told }); }
+    if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send({ ...e, job: m.job }), { told }); }
   } catch (e) { send({ type: 'error', job: m.job, message: String(e?.message ?? e) }); }
 };

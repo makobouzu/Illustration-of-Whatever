@@ -11,7 +11,6 @@ npm install
 npm run dev
 ```
 
-http://localhost:3000 を開く。素材を集める前は、仮の素材(OpenMoji)で動く。
 
 ## いらすとやの素材に差し替える
 
@@ -79,6 +78,5 @@ AI_GATEWAY_API_KEY=<Vercelの AI Gateway で作った鍵>
 - [YuNet](https://github.com/ShiqiYu/libfacedetection.train) 顔の検出 (BSD-3-Clause)
 - [MobileSAM](https://github.com/ChaoningZhang/MobileSAM) (Apache-2.0)
 - [OpenCLIP](https://github.com/mlfoundations/open_clip) ViT-B/32 LAION-400M (MIT)
-- 仮素材: [OpenMoji](https://openmoji.org) (CC BY-SA 4.0)。余白を切り、縮小して使用。素材名の日本語は emojibase / Unicode CLDR
 
 makobouzu (Makoto Amano)

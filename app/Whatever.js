@@ -40,7 +40,6 @@ export default function Whatever() {
   const [on, setOn] = useState(false);
   const [many, setMany] = useState(false); // カメラが2つ以上ある端末だけ、切り替えを出す
   const [about, setAbout] = useState(false);
-  const [lib, setLib] = useState(null); // { base }
   const [thumbs, setThumbs] = useState(null); // [元の写真, できた絵] の小さな画像
   const [photo, setPhoto] = useState(false); // 完成後に元の写真を見せているか
   const [now, setNow] = useState(null); // いま置いた1枚
@@ -69,7 +68,7 @@ export default function Whatever() {
     const w = new Worker('/engine/worker.js', { type: 'module' });
     w.onmessage = ({ data: m }) => {
       if (m.job !== undefined && m.job !== job.current) return;
-      if (m.type === 'library') { place.current = m; setLib({ base: m.base }); }
+      if (m.type === 'library') place.current = m;
       else if (m.type === 'load') setLoad(m.p);
       else if (m.type === 'ready') setLoad(null);
       else if (m.type === 'scan') setStep((m.done / m.total) * 0.6);
@@ -172,7 +171,6 @@ export default function Whatever() {
   };
 
   const p = load != null ? load : mode === 'work' ? step : null;
-  const material = lib && lib.base !== '/sample' ? (lang === 'ja' ? 'いらすとや' : 'Irasutoya') : 'OpenMoji';
 
   return (
     <main>
@@ -207,12 +205,12 @@ export default function Whatever() {
           <h2>{t.title}</h2>
           <button ref={shut} id="shut" className="round" aria-label={t.shut} onClick={closeAbout}><Icon d={SHUT} /></button>
           <div id="lang" role="group">{[['en', 'English'], ['ja', '日本語']].map(([l, n]) => <button key={l} lang={l} aria-pressed={lang === l} onClick={() => pick(l)}>{n}</button>)}</div>
-          <p>{t.concept(material)}</p>
+          <p>{t.concept}</p>
           <p>{t.privacy}</p>
           <h3>{t.credit}</h3>
           <ul>
             <li><a href="https://www.mako-bouzu.com" target="_blank" rel="noopener">makobouzu (Makoto Amano)</a></li>
-            <li>{t.by}: {material === 'OpenMoji' ? <><a href="https://openmoji.org" target="_blank" rel="noopener">OpenMoji</a> (CC BY-SA 4.0)</> : <a href="https://www.irasutoya.com" target="_blank" rel="noopener">{material}</a>}</li>
+            <li>{t.by}: <a href="https://www.irasutoya.com" target="_blank" rel="noopener">{lang === 'ja' ? 'いらすとや' : 'Irasutoya'}</a></li>
             <li><a href="https://github.com/makobouzu/Illustration-of-Whatever" target="_blank" rel="noopener">{t.code}</a></li>
           </ul>
         </div>
