@@ -138,7 +138,7 @@ export default function Whatever() {
   const closeAbout = () => { setAbout(false); info.current?.focus(); };
   const pick = (l) => { setLang(l); try { localStorage.setItem('lang', l); } catch {} };
 
-  const shoot = () => {
+  const shoot = async () => {
     const v = video.current, sw = v.videoWidth, sh = v.videoHeight;
     if (!on || !sw) return;
     const a = innerWidth / innerHeight, w = Math.round(a >= 1 ? LONG : LONG * a), h = Math.round(a >= 1 ? LONG / a : LONG);
@@ -151,7 +151,11 @@ export default function Whatever() {
     const px = tiny.getImageData(0, 0, w, h);
     job.current++; chain.current = Promise.resolve();
     setThumbs([small(c), null]); setStep(0); setPhoto(false); setMode('work'); closeCamera();
-    engine().postMessage({ type: 'run', remote: REMOTE, job: job.current, buf: px.data.buffer, w, h }, [px.data.buffer]);
+    // 説明用に送るのは、長辺768pxまで縮めた写真だけ
+    const id = job.current, s = 768 / LONG, mini = Object.assign(document.createElement('canvas'), { width: Math.round(w * s), height: Math.round(h * s) }), m = mini.getContext('2d');
+    m.imageSmoothingQuality = 'high'; m.drawImage(c, 0, 0, mini.width, mini.height);
+    const jpeg = await new Promise((ok) => mini.toBlob(ok, 'image/jpeg', 0.75));
+    if (id === job.current) engine().postMessage({ type: 'run', remote: REMOTE, job: id, buf: px.data.buffer, w, h, jpeg }, [px.data.buffer]);
   };
   const cancel = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); openCamera(facing); };
   // イラストと元の写真を、同じ名前の2枚組で保存する

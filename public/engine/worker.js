@@ -1,12 +1,13 @@
 import * as ort from '/ort/ort.wasm.min.mjs';
 import { Engine, Library } from './core.js';
+import { Names } from './names.js';
 
 ort.env.wasm.wasmPaths = '/ort/';
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
 
 const MODELS = { det: ['det8.onnx'], face: ['face.onnx'], enc: ['enc.onnx'], dec: ['dec2.onnx'], clip: ['clip4.onnx.0', 'clip4.onnx.1'] };
 const TOTAL = 93e6, CACHE = 'whatever-models-3';
-let got = 0, lib = null, engine = null, ready = null;
+let got = 0, lib = null, engine = null, ready = null, titles = null, japanese = false;
 const send = (m) => self.postMessage(m);
 
 async function get(url) {
@@ -62,14 +63,22 @@ async function open(remote) {
   const R = new Uint32Array(rec);
   lib = new Library({ rec: R, emb: new Int8Array(emb), thumb: new Uint16Array(thumb), proj: new Float32Array(proj), tag: tag && new Uint32Array(tag), note: note && new Int8Array(note), front: f(front), tagEmb: f(tags), conceptEmb: f(con), classEmb: f(cls), photoMean: Float32Array.from(pm) });
   engine = new Engine(run, lib);
+  japanese = base !== '/sample'; // 見本の素材(OpenMoji)は題名が英語なので、説明は頼まない
+  titles = () => (lib.names ? null : get(`${base}/names.json${q}`).then((r) => r.json()).then((l) => { lib.names = new Names(l); }).catch(() => {}));
   const where = new Uint32Array(lib.n * 2); for (let i = 0; i < lib.n; i++) { where[i * 2] = R[i * 8 + 1]; where[i * 2 + 1] = R[i * 8 + 2]; }
   self.postMessage({ type: 'library', base, built: meta.built, where }, [where.buffer]);
 }
 const load = (remote) => (ready ??= (async () => { await open(remote); for (const k of ['det', 'face', 'enc', 'dec', 'clip']) for (const f of MODELS[k]) await part(f); send({ type: 'ready' }); })().catch((e) => { ready = null; got = 0; throw e; }));
 
+// 縮めた写真をサーバーのAIに見せ、写っている物の説明を受け取る。届かなければ、端末の中の判断だけで描く
+async function tell(jpeg) {
+  if (!jpeg) return null;
+  try { const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg, signal: AbortSignal.timeout(9000) }); if (!r.ok) return null; const d = await r.json(); await titles?.(); return d; } catch { return null; }
+}
+
 self.onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'load') await load(m.remote);
-    if (m.type === 'run') { await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send({ ...e, job: m.job })); }
+    if (m.type === 'run') { const told = load(m.remote).then(() => (japanese ? tell(m.jpeg) : null)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send({ ...e, job: m.job }), { told }); }
   } catch (e) { send({ type: 'error', job: m.job, message: String(e?.message ?? e) }); }
 };

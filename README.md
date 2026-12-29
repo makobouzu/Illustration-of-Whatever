@@ -39,6 +39,16 @@ NEXT_PUBLIC_MATERIALS_URL=https://<置き場所>
 [{ "AllowedOrigins": ["https://<作品のURL>"], "AllowedMethods": ["GET"], "AllowedHeaders": ["range"], "ExposeHeaders": ["content-range"], "MaxAgeSeconds": 86400 }]
 ```
 
+## 説明するAI
+
+Vercel上では AI Gateway のクレジットがあれば、鍵の設定なしで動く。手元で使うときは `.env.local` に鍵を書く(gitには入れない)。
+
+```
+AI_GATEWAY_API_KEY=<Vercelの AI Gateway で作った鍵>
+```
+
+`DESCRIBE=off` で止められ、`DESCRIBE_MODEL` でモデルを変えられる。
+
 ## しくみ
 
 1. 写っている物を探す(YOLOX、80種類)。その輪郭を切り出す(MobileSAM)
@@ -55,6 +65,8 @@ NEXT_PUBLIC_MATERIALS_URL=https://<置き場所>
 - `scripts/refine.mjs` 素材集の仕上げ。題名だけで決めた分類を絵で確かめ、左右の向きと文字の有無を書き足す。`npm run refine` でいつでもかけ直せる
 - `library/ledger.json` 人の目で確かめた台帳(素材の番号で管理)。`facing-right` 右向き、`facing-left` 左向き、`facing-none` 正面、`letters` 文字入り、`scene` 場面の絵、`skip` 使わない。直したら `npm run refine`
 - `public/irasutoya/ledger.csv` 全素材の一覧。表計算ソフトで開いて、番号や判定を確かめる
+- `app/api/describe/route.js` 縮めた写真(長辺768px)を小型のAIに見せ、写っている物を素材名の言葉で返す。写真は保存しない。届かなければ端末の中の判断だけで描く
+- `public/engine/names.js` AIの答えた言葉と素材の題名を、文字の並びで照らし合わせる
 - `public/engine/words.js` 412の物の言葉と、素材名の日本語の対応
 - `public/engine/tags.js` 札の一覧。素材には下ごしらえの時に、素材名とAI(CLIP)の両方で付ける。写真には撮影のたびに付ける
 - `public/engine/worker.js` モデルの読み込みと実行
