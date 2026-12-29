@@ -8,27 +8,29 @@ import { ask, guard, say, words } from '../../../lib/ask.js';
 export const runtime = 'nodejs';
 export const maxDuration = 40;
 
-const MAX = 400e3, FACING = ['left', 'right', 'front', 'back', 'none'];
-const SURFACE = Object.keys(AREAS).filter((k) => !['夜空', '布団', 'カーテン'].includes(k)), KIND = Object.keys(KINDS), STAGE = Object.keys(STAGES);
+const MAX = 400e3, SIDES = ['下', '上', '左', '右', '正面', '遠景'], FACING = ['left', 'right', 'front', 'back', 'none'];
+const SURFACE = Object.keys(AREAS).filter((k) => !['夜空', '布団', 'カーテン', '幅木'].includes(k)), KIND = Object.keys(KINDS), STAGE = Object.keys(STAGES);
 const str = { type: 'string' }, int = { type: 'integer' }, list = (items, max, min = 1) => ({ type: 'array', minItems: min, maxItems: max, items });
 const obj = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 // 返事を早くするため、項目名は1文字にして、あとで読みやすい名前に直す
 const schema = (en) => obj({
   g: { type: 'string', enum: [...STAGE, 'なし'] }, h: int,
-  areas: list(obj({ kind: { type: 'string', enum: SURFACE }, points: list(list(int, 2, 2), 3) }), 6),
+  areas: list(obj({ kind: { type: 'string', enum: SURFACE }, side: { type: 'string', enum: SIDES }, v: list(int, 2, 2), poly: list(list(int, 2, 2), 8, 3) }), 7),
   things: list(obj({ n: str, t: str, l: str, s: list(str, 5, 2), m: list(str, 2), ...(en ? { e: str } : {}), b: list(int, 4, 4), d: int, f: { type: 'string', enum: FACING } }), 24, 0),
 });
 const PROMPT = (en) => `この写真を、いらすとやの素材だけで描き直します。まず舞台になる背景を1枚選び、その上に「物」をたくさん置きます。
 g(舞台): 写真の場所や雰囲気に合う背景を、次から1つ選ぶ: ${STAGE.join(' / ')}
 - 場所の種類、屋内か屋外か、昼か夜かを優先して選ぶ。ぴったりでなくても、見た人が「この場所のことだ」と分かれば選ぶ。何枚か近ければ、余計な物の少ないほうにする。
 - 通りの絵は、道の真ん中から奥を見通した写真だけに使う。建物を正面や斜めから見た写真、車道が横切る写真は「なし」。
-- 屋外の写真に、屋内の舞台を選ばない。空の見える街なか、駐車場、住宅、庭、広場は「なし」。家やビルは物として置く。
+- 屋外の写真に、屋内の舞台を選ばない。ふつうの部屋や客席のある店、廊下は「なし」(壁と床の面で、角と奥行きを描く)。空の見える街なか、駐車場、住宅、庭、広場は「なし」。家やビルは物として置く。
 - 高い所から見下ろした街、物や手元だけの接写、真上からの写真、近くの壁だけの写真、どれとも雰囲気が違う写真では「なし」。
 h: 写真の中で、床や地面が壁や空と接する高さ。画像の上端を0、下端を1000とした整数。
 「なし」のときは、画面を次の「面」に塗り分けます(「なし」でなくても答える)。
-areas(面): 画面の下地になる広い面を、最大6個。同じ向き・同じ材質の面は1つにまとめる。
+areas(面): 画面の下地になる広い面を、最大7個。同じ向き・同じ材質の面は1つにまとめる。
 - kind は次から選ぶ: ${SURFACE.join(' ')}
-- points: その面がはっきり見えている点 [上, 左] を1〜3個。画像全体を0〜1000とした整数。物の上は避ける。
+- poly: その面の輪郭を、角の点 [上, 左] を順につないだ多角形で答える(3〜8点、画像全体を0〜1000とした整数)。手前の物に隠れた所も、面が続いているとみなして含める。面どうしは隙間なく接し、部屋の角や、壁と床、壁と天井の境目の線が正確に合うようにする。画面の端まで続く面は、端(0や1000)まで含める。
+- side: 面の向き。床や地面は「下」、天井は「上」、奥へ向かって遠ざかる左側の壁は「左」、右側の壁は「右」、まっすぐこちらを向いた壁は「正面」、空や遠くの景色は「遠景」。部屋の角が写っているときは、角の左の壁と右の壁を必ず別の面にし、角より左を「左」、右を「右」とする。
+- v: 消失点 [上, 左]。その面の上で奥へ向かう平行な線(壁なら天井や床との境目、窓の上下の辺。床なら板や壁際の線)を延ばして集まる点。画面の外でもよい(-3000〜4000)。「正面」と「遠景」では [500, 500]。
 - 「街並み」は、屋上や屋根まで見える建物が10棟以上並ぶ、遠くからの眺めにだけ使う。その中で目立つ建物は、物としても8棟ほど挙げる。
 - 近くの建物が画面からはみ出して一部だけ写っているときも、建物を1棟ずつ物に入れる(t は お店 ビル マンション 家 など、様子に近いもの。b は写っている範囲いっぱい、下の端は地面に接する所)。その建物の窓や壁は別に挙げない。シャッター、入口、階段、看板、日よけ、貼り紙は物に入れる。
 - 砂利を敷いた所は「砂利」、板張りの床や縁側は「木の床」。
@@ -53,19 +55,26 @@ export async function POST(req) {
   const { no, key } = guard(req, 'image/jpeg', MAX, 'a'); if (no) return say(no);
   const img = Buffer.from(await req.arrayBuffer());
   if (img.length > MAX || img.length < 100 || img[0] !== 0xff || img[1] !== 0xd8) return say(400);
+  const en = req.headers.get('x-lang') === 'en', test = !!req.headers.get('x-test');
+  // 物の名前は、AIの答えが届いた分から1行ずつ返す。待っている間の文字に使う
+  return new Response(new ReadableStream({ async start(c) {
+  const put = (o) => { try { c.enqueue(new TextEncoder().encode(`${JSON.stringify(o)}\n`)); } catch {} }; let shown = 0;
+  const on = (text) => { const m = [...text.matchAll(en ? /"e"\s*:\s*"((?:[^"\\]|\\.)*)"/g : /"n"\s*:\s*"((?:[^"\\]|\\.)*)"/g)]; for (; shown < Math.min(24, m.length); shown++) { let t = ''; try { t = JSON.parse(`"${m[shown][1]}"`).slice(0, 40); } catch {} if (t.trim()) put({ seen: t }); } };
   try {
-    const en = req.headers.get('x-lang') === 'en';
-    const out = await ask(key, [{ type: 'text', text: PROMPT(en) }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${img.toString('base64')}` } }], 'scene', schema(en), 7000, 33e3, 0.4);
-    if (req.headers.get('x-test')) console.log('describe', JSON.stringify({ g: out.g, h: out.h, areas: out.areas, things: out.things?.map((t) => [t.n, t.t, t.b.join()].join(' ')) }).slice(0, 3500));
+    const out = await ask(key, [{ type: 'text', text: PROMPT(en) }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${img.toString('base64')}` } }], 'scene', schema(en), 8000, 33e3, { heat: 0.4, on, test });
+    if (test) console.log('describe', JSON.stringify({ g: out.g, h: out.h, areas: out.areas, things: out.things?.map((t) => [t.n, t.t, t.b.join()].join(' ')) }).slice(0, 3500));
     const num = (v, max) => Math.max(0, Math.min(max, Number(v) || 0)), one = (v) => words([v], 1)[0] ?? '';
     const things = (Array.isArray(out.things) ? out.things : []).slice(0, 24).map((t) => ({
       names: [one(t.n), one(t.t)].filter(Boolean), look: one(t.l), search: words(t.s, 5, 20), like: words(t.m, 2, 20), en: one(t.e), kind: KIND.includes(t.t) ? t.t : '',
       box: (Array.isArray(t.b) ? t.b : []).slice(0, 4).map((v) => num(v, 1000)), depth: num(t.d, 10), facing: FACING.includes(t.f) ? t.f : 'none',
     })).filter((t) => t.names.length && t.box.length === 4 && t.box[2] - t.box[0] > 8 && t.box[3] - t.box[1] > 8);
-    const areas = (Array.isArray(out.areas) ? out.areas : []).filter((a) => SURFACE.includes(a.kind)).slice(0, 6).map((a) => ({
-      kind: a.kind, points: (Array.isArray(a.points) ? a.points : []).filter((q) => Array.isArray(q) && q.length === 2).slice(0, 3).map((q) => q.map((v) => num(v, 999))),
-    })).filter((a) => a.points.length);
+    const at = (q) => [Math.max(-4000, Math.min(5000, Number(q[0]) || 0)), Math.max(-4000, Math.min(5000, Number(q[1]) || 0))];
+    const areas = (Array.isArray(out.areas) ? out.areas : []).filter((a) => SURFACE.includes(a.kind) && Array.isArray(a.poly)).slice(0, 7).map((a) => ({
+      kind: a.kind, side: SIDES.indexOf(a.side), v: Array.isArray(a.v) && a.v.length === 2 ? at(a.v) : null, poly: a.poly.filter((q) => Array.isArray(q) && q.length === 2).slice(0, 8).map((q) => q.map((v) => num(v, 1000))),
+    })).filter((a) => a.poly.length > 2);
     const stage = STAGES[out.g] ? { name: out.g, line: num(out.h, 1000) || 600 } : null;
-    return say(200, { stage, areas, things });
-  } catch (e) { console.error('describe', e.name, e.message?.slice(0, 80)); return say(502); }
+    put({ done: { stage, areas, things } });
+  } catch (e) { console.error('describe', e.name, e.message?.slice(0, 80)); put({ no: 502 }); }
+  try { c.close(); } catch {}
+  } }), { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' } });
 }

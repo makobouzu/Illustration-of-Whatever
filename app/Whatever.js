@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TEXT } from './text';
-import { tint } from '../public/engine/areas.js';
+import { tint, plane } from '../public/engine/areas.js';
 
 const LONG = 1024, OUT = 1920;
 const TEST = typeof location !== 'undefined' && location.search.includes('src='); // 試し用の写真のときだけ、AIの答えをサーバーの記録に残す
@@ -37,11 +37,12 @@ function stencil({ bits, w, h }) {
 const sheet = (c) => Object.assign(document.createElement('canvas'), { width: c.width, height: c.height });
 
 // 面に敷く1枚分。素材の一部を写真の色に寄せ、継ぎ目が出ないように上下左右へ折り返す
-function tile(img, { crop: [a, b, c, d], size, rgb, kind, night }, long) {
+function tile(img, { crop: [a, b, c, d], size, rgb, kind, night, side, v }, long, area) {
   const sw = Math.round((c - a) * img.naturalWidth), sh = Math.round((d - b) * img.naturalHeight), one = Object.assign(document.createElement('canvas'), { width: sw, height: sh }), g = one.getContext('2d');
   g.drawImage(img, Math.round(a * img.naturalWidth), Math.round(b * img.naturalHeight), sw, sh, 0, 0, sw, sh);
   const px = g.getImageData(0, 0, sw, sh), m = [0, 0, 0]; for (let i = 0; i < px.data.length; i += 4) for (let k = 0; k < 3; k++) m[k] += px.data[i + k];
   tint(px.data, m.map((v) => v / (sw * sh)), rgb, kind, night); g.putImageData(px, 0, 0);
+  if (v) { const [W, H] = area.map((n) => Math.round(n / 2)), c0 = Object.assign(document.createElement('canvas'), { width: W, height: H }), o = plane({ data: px.data, w: sw, h: sh }, { size, side, v, kind }, W, H); c0.getContext('2d').putImageData(new ImageData(o, W, H), 0, 0); return c0; }
   const h = Math.round(size * long), w = Math.round((h * sw) / sh), two = Object.assign(document.createElement('canvas'), { width: w * 2, height: h * 2 }), t = two.getContext('2d');
   t.imageSmoothingQuality = 'high'; for (const x of [0, 1]) for (const y of [0, 1]) { t.setTransform(x ? -1 : 1, 0, 0, y ? -1 : 1, x ? w * 2 : 0, y ? h * 2 : 0); t.drawImage(one, 0, 0, w, h); }
   return two;
@@ -166,12 +167,14 @@ export default function Whatever() {
       }
       let draw = (g) => {
         g.save(); g.translate(p.x * k, p.y * k); g.rotate(p.rot); if (p.flip) g.scale(-1, 1);
+        // 横を向いた壁の物は、縦に細く切って、消失点へ向かって高さを変える
+        if (p.lean) { const n = 48, sw = i.naturalWidth / n, w = (p.w * k) / n, far = Math.abs(p.x - p.lean.x) || 1; for (let q = 0; q < n; q++) { const X = p.x + ((q + 0.5) / n - 0.5) * p.w, z = Math.max(0.55, Math.min(1.6, Math.abs(X - p.lean.x) / far)); g.drawImage(i, q * sw, 0, sw, i.naturalHeight, (q / n - 0.5) * p.w * k, (p.lean.y - p.y + (p.y - p.h / 2 - p.lean.y) * z) * k, w + 0.6, p.h * z * k); } g.restore(); return; }
         const [a, b] = p.cut ?? [0, 1]; // 体の一部だけを使うときは、絵の上下を切る
         g.drawImage(i, 0, a * i.naturalHeight, i.naturalWidth, (b - a) * i.naturalHeight, (-p.w / 2) * k, (-p.h / 2) * k, p.w * k, p.h * k); g.restore();
       };
       if (p.clip) {
         const to = sheet(c), g = to.getContext('2d');
-        if (p.fill) { g.fillStyle = g.createPattern(tile(i, p.fill, OUT), 'repeat'); g.fillRect(0, 0, c.width, c.height); } else draw(g);
+        if (p.fill) { const t = tile(i, p.fill, OUT, [c.width, c.height]); if (p.fill.v) { g.imageSmoothingQuality = 'high'; g.drawImage(t, 0, 0, c.width, c.height); t.width = 0; } else { g.fillStyle = g.createPattern(t, 'repeat'); g.fillRect(0, 0, c.width, c.height); } } else draw(g);
         g.globalCompositeOperation = 'destination-in'; g.imageSmoothingQuality = 'high'; g.drawImage(stencil(p.clip), 0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over';
         draw = Object.assign((g) => g.drawImage(to, 0, 0), { to });
       }

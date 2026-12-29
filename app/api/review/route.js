@@ -40,7 +40,7 @@ export async function POST(req) {
   names = (Array.isArray(names) ? names : []).slice(0, 48).map((n) => words([n], 1)[0] ?? '');
   if (!names.length) return say(400);
   try {
-    const out = await ask(key, [{ type: 'text', text: PROMPT(names) }, ...pics.map((b) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b.toString('base64')}` } }))], 'review', schema, 5000, 28e3, 0.3);
+    const out = await ask(key, [{ type: 'text', text: PROMPT(names) }, ...pics.map((b) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b.toString('base64')}` } }))], 'review', schema, 5000, 28e3, { heat: 0.3, test: !!req.headers.get('x-test') });
     if (req.headers.get('x-test')) console.log('review', JSON.stringify(out).slice(0, 3000));
     const num = (v, max) => Math.max(0, Math.min(max, Number(v) || 0)), box = (b) => (Array.isArray(b) ? b : []).slice(0, 4).map((v) => num(v, 1000)), good = (b) => b.length === 4 && b[2] - b[0] > 8 && b[3] - b[1] > 8;
     const fix = (Array.isArray(out.fix) ? out.fix : []).slice(0, 6).map((f) => ({ no: Math.round(num(f.no, 48)), act: f.act, to: parseInt(f.to, 10) === f.no ? 'abcd'.indexOf(String(f.to).trim().slice(-1)) : -1, box: box(f.box) })).filter((f) => f.no >= 1 && f.no <= names.length && (f.act === 'drop' || (f.act === 'swap' && f.to > 0) || (f.act === 'move' && good(f.box))));

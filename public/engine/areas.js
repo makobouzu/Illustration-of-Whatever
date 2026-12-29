@@ -9,7 +9,7 @@ export const AREAS = {
   街並み: ['道路のイラスト', [0.2, 0.83, 0.46, 0.99], 0.12], カーペットの床: WALL,
   カーテン: ['劇場のカーテンのイラスト', [0.025, 0.29, 0.125, 0.5], 0.3], // ひだの部分だけを使い、写真の布の色に寄せる
   布団: ['羽毛布団のイラスト', [0.3, 0.3, 0.7, 0.7], 0.3],
-  木の床: BOARD, 砂利: ['砂利のイラスト', [0.24, 0.2, 0.74, 0.62], 0.24], 畳: ['道場のイラスト（背景素材）', [0, 0.7, 1, 1], 0.16],
+  幅木: BOARD, 木の床: BOARD, 砂利: ['砂利のイラスト', [0.24, 0.2, 0.74, 0.62], 0.24], 畳: ['道場のイラスト（背景素材）', [0, 0.7, 1, 1], 0.16],
   芝生: ['芝生のパターン素材', [0, 0, 1, 1], 0.2], 土: ['砂漠のイラスト（背景素材）', [0, 0.72, 1, 1], 0.16], 砂: ['砂漠のイラスト（背景素材）', [0, 0.72, 1, 1], 0.16],
   水: ['水平線のイラスト（背景素材）', [0, 0.56, 1, 1], 0.2], 森: ['森のイラスト（背景素材）', [0, 0, 1, 0.94], 0.5],
 };
@@ -31,3 +31,21 @@ export function tint(d, from, to, kind, night) {
   const Y = (r, g, b) => r * 0.3 + g * 0.59 + b * 0.11, y0 = Y(...from), c0 = from.map((v) => v - y0);
   for (let i = 0; i < d.length; i += 4) { const y = Y(d[i], d[i + 1], d[i + 2]), k = (y - y0) * (kind === 'カーテン' ? 2.4 : 0.85); for (let c = 0; c < 3; c++) d[i + c] = to[c] + k + (d[i + c] - y - c0[c]) * (own ?? 0.35); }
 }
+
+// 面の向き。床と天井は消失点へ向かって狭まり、左右の壁は消失点へ向かって低くなる
+export const SIDE = { floor: 0, top: 1, left: 2, right: 3, front: 4, far: 5 };
+// 素材を敷きつめた面を、遠近を付けて描く。t は色を寄せた1枚分の画素、v は消失点(画面の幅と高さに対する割合)
+export function plane(t, { size, side, v, kind }, W, H) {
+  const out = new Uint8ClampedArray(W * H * 4), L = Math.max(W, H), q = t.h / (size * L), f = L * 0.9, vx = v[1] * W, vy = v[0] * H, flat = side < 2, m = [0, 0, 0], N = t.w * t.h, turn = flat && /木の床/.test(kind);
+  for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) m[c] += t.data[i * 4 + c] / N;
+  const D = Math.max(L * 0.12, side === 0 ? H - vy : side === 1 ? vy : side === 2 ? Math.abs(vx) : Math.abs(W - vx)), fold = (a, n) => { a = ((a % (2 * n)) + 2 * n) % (2 * n); return a < n ? a : 2 * n - 1e-3 - a; };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const d = side === 0 ? y - vy : side === 1 ? vy - y : Math.abs(x - vx), r = D / Math.max(1, d); let a = flat ? (x - vx) * r : f * r, b = flat ? f * r : (y - vy) * r; if (turn) [a, b] = [b, a];
+    a = fold(a * q, t.w); b = fold(b * q, t.h); const x0 = Math.min(t.w - 1, a | 0), y0 = Math.min(t.h - 1, b | 0), x1 = Math.min(t.w - 1, x0 + 1), y1 = Math.min(t.h - 1, y0 + 1), u = a - x0, w = b - y0, o = (y * W + x) * 4, far = Math.max(0, Math.min(1, (r - 3) / 9));
+    for (let c = 0; c < 3; c++) { const p = (i) => t.data[i * 4 + c]; const s = (p(y0 * t.w + x0) * (1 - u) + p(y0 * t.w + x1) * u) * (1 - w) + (p(y1 * t.w + x0) * (1 - u) + p(y1 * t.w + x1) * u) * w; out[o + c] = s * (1 - far) + m[c] * far; }
+    out[o + 3] = 255;
+  }
+  return out;
+}
+// 壁に付いていて、壁と一緒に傾いて見える平たい物
+export const FLAT = /窓|ポスター|絵$|絵画|額|掲示板|貼り紙|時計|カレンダー|ドア|扉|戸$|看板|シャッター|鏡|テレビ|モニター|ブラインド|黒板|ホワイトボード|カーテン/;
