@@ -8,6 +8,8 @@ const headers = [
 export default {
   poweredByHeader: false,
   devIndicators: false,
+  // /privacy でも開けるようにする
+  async rewrites() { return [{ source: '/privacy', destination: '/privacy.html' }]; },
   async headers() {
     return [
       { source: '/:path*', headers },

@@ -38,7 +38,7 @@ jobs:
           # 左下の小さな写真が、描いている間もできた後も見えているかを、元の写真と比べて確かめる
           python3 -m pip install -q --break-system-packages pillow 2>/dev/null || python3 -m pip install -q pillow
           python3 ios/check.py "$RUNNER_TEMP/photo.jpg" shots
-          L=$(xcrun simctl spawn "$D" log show --last 3m --style compact --predicate 'process == "Whatever" AND eventMessage CONTAINS "PIP"' | grep -o "PIP .*" | uniq | head -30 | tr '\n' '~')
+          L=$(xcrun simctl spawn "$D" log show --last 3m --style compact --predicate 'process == "Whatever" AND eventMessage CONTAINS "PIP"' | grep -o "PIP .*" | uniq | head -40 | tr '\n' '~')
           echo "::notice title=log::$L"
           ls -la ~/Library/Logs/DiagnosticReports 2>/dev/null | tail -3
       - uses: actions/upload-artifact@v4

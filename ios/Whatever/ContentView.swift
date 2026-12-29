@@ -28,6 +28,10 @@ struct ContentView: View {
                         .accessibilityHidden(true)
                 }
                 if studio.mode != .live, !studio.photo, studio.trouble == nil { caption(in: box.size) }
+                #if DEBUG
+                if studio.mode != .live { pip(box.size).modifier(Mount(name: "V4 zstack-func")).position(x: 80, y: 300) }
+                if studio.mode != .live, let p = studio.tiny { Small(image: p, room: box.size).modifier(Mount(name: "V5 zstack-tiny")).position(x: 200, y: 300) }
+                #endif
             }
             .frame(width: box.size.width, height: box.size.height)
             .overlay { controls(box.size) }
@@ -39,7 +43,7 @@ struct ContentView: View {
         .overlay(alignment: .top) { if let note { Plate(text: note).padding(.top, 72).transition(.opacity) } }
         .foregroundStyle(Color.ink)
         .preferredColorScheme(.light)
-        .sheet(isPresented: $about) { About(words: words, lang: $stored) }
+        .sheet(isPresented: $about) { About(words: words, lang: $stored) { withdraw() } }
         .task(id: agreed) {
             #if DEBUG
             // カメラのないシミュレータで確かめるときだけ、用意した写真を描く
@@ -83,6 +87,11 @@ struct ContentView: View {
             .padding(.horizontal, 16)
             .padding(.top, safe.top + 8)
             .padding(.bottom, max(24, safe.bottom + 8))
+            #if DEBUG
+            .overlay(alignment: .leading) { if studio.mode != .live { Text("V1").modifier(Mount(name: "V1 overlay-text")) } }
+            .overlay(alignment: .trailing) { if let p = studio.thumbs.photo { Small(image: p, room: size).modifier(Mount(name: "V2 overlay-tuple")) } }
+            .overlay(alignment: .bottomTrailing) { if let p = studio.tiny { Image(uiImage: p).resizable().frame(width: 60, height: 120).modifier(Mount(name: "V3 overlay-tiny")) } }
+            #endif
             .overlay(alignment: .bottomLeading) { if studio.mode != .live { pip(size).padding(.leading, 16).padding(.bottom, max(24, safe.bottom + 8)) } }
         }
     }
@@ -92,6 +101,9 @@ struct ContentView: View {
         let _ = NSLog("PIP pip mode=\(studio.mode) photo=\(String(describing: studio.thumbs.photo?.size)) art=\(String(describing: studio.thumbs.art?.size)) size=\(size)")
         #endif
         let image = studio.mode == .done && studio.photo ? studio.thumbs.art : studio.thumbs.photo
+        #if DEBUG
+        let _ = NSLog("PIP image=\(String(describing: image?.size))")
+        #endif
         if let image {
             // 描いている間は見せるだけ、できあがったら押して切り替えられる(Web版と同じ)
             if studio.mode == .done {
@@ -137,6 +149,9 @@ struct ContentView: View {
             await camera.stop()
         }
     }
+
+    // 描いている途中でも止め、カメラも切って、同意の窓に戻る
+    private func withdraw() { studio.leave(); agreed = false; Task { await camera.stop() } }
 
     private func back() { studio.leave(); Task { await camera.start() } }
 

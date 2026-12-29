@@ -11,4 +11,4 @@ for f in sorted(glob.glob(sys.argv[2] + '/[1-9].png')):
     out.append(f"{f[-5]}:{d:.0f}/{edge}")
 print(f"::notice title=small photo::{seen}/{len(out)} seen, {s.width}x{s.height}, difference/edge {' '.join(out)}")
 # 画面の様子を、粗い色の並びで残す
-m = Image.open(sorted(glob.glob(sys.argv[2] + '/[1-9].png'))[-1]).convert('RGB').resize((30, 65)); print('::notice title=map::' + m.tobytes().hex())
+m = Image.open(sorted(glob.glob(sys.argv[2] + '/[1-9].png'))[-1]).convert('RGB').resize((24, 52)); print('::notice title=map::' + m.tobytes().hex())

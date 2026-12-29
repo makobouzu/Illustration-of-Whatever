@@ -188,6 +188,7 @@ struct Consent: View {
         VStack(alignment: .leading, spacing: 16) {
             Languages(lang: $lang)
             Text(words.consent).font(.system(size: 16)).lineSpacing(6).fixedSize(horizontal: false, vertical: true)
+            Link(destination: URL(string: "https://illustration-of-whatever.vercel.app/privacy.html#\(lang)")!) { Text(words.policy).font(.system(size: 14)).underline().frame(minHeight: 32) }
             Button { checked.toggle() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: checked ? "checkmark.square.fill" : "square").font(.system(size: 24))
@@ -205,6 +206,8 @@ struct Consent: View {
 struct About: View {
     let words: Words
     @Binding var lang: String
+    // 同意を取り消す。次に使うときは、もう一度同意を聞く
+    let withdraw: () -> Void
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         ScrollView {
@@ -217,11 +220,13 @@ struct About: View {
                 Languages(lang: $lang)
                 Text(words.concept).lineSpacing(6)
                 Text(words.privacy).lineSpacing(6)
+                link(words.policy, "https://illustration-of-whatever.vercel.app/privacy.html#\(lang)")
                 Text(words.credit).bold()
                 link("makobouzu (Makoto Amano)", "https://www.mako-bouzu.com")
                 HStack(spacing: 4) { Text("\(words.by):"); link(words.irasutoya, "https://www.irasutoya.com") }
                 Text("\(words.ai): \(words.models)").lineSpacing(4)
                 link(words.code, "https://github.com/makobouzu/Illustration-of-Whatever")
+                Button(words.withdraw) { dismiss(); withdraw() }.buttonStyle(Wide())
             }
             .font(.system(size: 14)).padding(24)
         }
@@ -229,3 +234,12 @@ struct About: View {
     }
     private func link(_ title: String, _ url: String) -> some View { Link(destination: URL(string: url)!) { Text(title).underline().frame(minHeight: 32) } }
 }
+
+#if DEBUG
+struct Mount: ViewModifier {
+    let name: String
+    func body(content: Content) -> some View {
+        content.background(GeometryReader { g in Color.clear.onAppear { NSLog("PIP mount \(name) \(g.frame(in: .global))") }.onDisappear { NSLog("PIP gone \(name)") } })
+    }
+}
+#endif

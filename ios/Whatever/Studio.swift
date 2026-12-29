@@ -23,6 +23,7 @@ final class Studio: NSObject {
     private(set) var now: UIImage?
     private(set) var thumbs: (photo: UIImage?, art: UIImage?) = (nil, nil)
     private(set) var photo = false
+    private(set) var tiny: UIImage?
 
     @ObservationIgnored let web: WKWebView
     @ObservationIgnored private let files: Files
@@ -73,6 +74,7 @@ final class Studio: NSObject {
         self.lang = lang
         let small = CGSize(width: (image.size.width / 4).rounded(), height: (image.size.height / 4).rounded())
         thumbs = (UIGraphicsImageRenderer(size: small).image { _ in image.draw(in: CGRect(origin: .zero, size: small)) }, nil)
+        tiny = thumbs.photo
         begin()
     }
 

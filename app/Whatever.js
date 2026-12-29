@@ -181,7 +181,7 @@ export default function Whatever() {
           <button ref={shut} id="shut" className="round" aria-label={t.shut} onClick={closeAbout}><Icon d={SHUT} /></button>
           <div id="lang" role="group">{[['en', 'English'], ['ja', '日本語']].map(([l, n]) => <button key={l} lang={l} aria-pressed={lang === l} onClick={() => pick(l)}>{n}</button>)}</div>
           <p className="concept">{t.concept}</p>
-          <p>{t.privacy}</p>
+          <p>{t.privacy} <a href={`/privacy.html#${lang}`} target="_blank" rel="noopener">{t.policy}</a></p>
           <h3>{t.credit}</h3>
           <ul>
             <li><a href="https://www.mako-bouzu.com" target="_blank" rel="noopener">makobouzu (Makoto Amano)</a></li>

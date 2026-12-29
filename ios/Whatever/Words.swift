@@ -7,7 +7,7 @@ struct Words {
     let title, shoot, flip, back, stop, save, saved, showPhoto, showArt, about, close, prepare, checking: String
     let denied, settings, broken, busy, photo, redo, saveDenied: String
     let concept, privacy, credit, by, irasutoya, ai, models, code: String
-    let consent, consentCheck, start: String
+    let consent, consentCheck, start, policy, withdraw: String
     let fileTitle, fileArt, filePhoto: String
 
     static func of(_ lang: Lang) -> Words { lang == .ja ? ja : en }
@@ -17,7 +17,7 @@ struct Words {
         denied: "Allow the camera to use this.", settings: "Open Settings", broken: "It stopped partway.", busy: "Too many pictures right now. Please try again later.", photo: "This picture could not be opened.", redo: "Draw it again", saveDenied: "Allow access to Photos to save.",
         concept: "Irasutoya is a collection of stock illustrations used all over Japan, from city newsletters to notices in shop windows. Illustration of Whatever is a work that replaces whatever the camera sees with Irasutoya illustrations.\nThe AI here is given one role: to pick, from illustrations that already have names, one that resembles each thing the camera saw. Even when no name fits, the AI keeps choosing whatever is nearest.\nAI that recognizes images labels the people and things around us in the same way. The funny mix-ups in this work trace the outline of what labels leave out, and show how far apart human and AI perception are.",
         privacy: "A reduced copy of the photo and the finished picture are sent to the AI. They are not stored or used for training. Everything else happens on this device.", credit: "Credits", by: "Illustrations", irasutoya: "Irasutoya", ai: "AI", models: "Google Gemini (reads the picture and picks materials); YOLOX, MobileSAM, OpenCLIP and YuNet (on this device)", code: "Source code",
-        consent: "To find what is in it, a reduced copy of each photo you take, and the picture made from it, are sent to an AI (Google Gemini). They are not stored or used for training.", consentCheck: "I agree to send them to the AI", start: "Start",
+        consent: "To find what is in it, a reduced copy of each photo you take, and the picture made from it, are sent to an AI (Google Gemini). They are not stored or used for training.", consentCheck: "I agree to send them to the AI", start: "Start", policy: "Privacy policy", withdraw: "Stop sending to the AI",
         fileTitle: "Illustration-of-Whatever", fileArt: "illustration", filePhoto: "photo")
 
     static let ja = Words(
@@ -25,6 +25,6 @@ struct Words {
         denied: "カメラの使用を許可してください。", settings: "設定を開く", broken: "途中で止まりました。", busy: "いまは混み合っています。時間をおいて、もう一度試してください。", photo: "この写真は開けませんでした。", redo: "もう一度描く", saveDenied: "保存するには、写真への追加を許可してください。",
         concept: "「いらすとや」は、役所の広報から店先の貼り紙まで、日本中で使われているイラスト素材である。「いらすとカメラ」は、写ったものを、いらすとやの素材に置き換える作品である。\nここでAIに与えた役割は、名前の付いた素材の中から、写ったものに似た一枚を選ぶことである。当てはまる名前がなくとも、AIは最も近い何かを選び続ける。\n画像を見分けるAIは、私たちの身の回りでも、同じように人や物へラベルを貼っている。本作が見せる可笑しな取り違えは、ラベルからこぼれ落ちたものの輪郭であり、人とAIの認知の隔たりを表している。",
         privacy: "撮った写真を縮めたものと、できた絵をAIに送ります。どちらも保存されず、学習にも使われません。それ以外の処理は端末の中で行います。", credit: "クレジット", by: "イラスト", irasutoya: "いらすとや", ai: "AI", models: "Google Gemini(写真の読み取りと素材選び)、YOLOX、MobileSAM、OpenCLIP、YuNet(端末の中での見分け)", code: "ソースコード",
-        consent: "写っている物を見分けるために、撮った写真を縮めたものと、できあがった絵を、AI(Google Gemini)に送ります。どちらも保存されず、学習にも使われません。", consentCheck: "AIに送ることに同意します", start: "始める",
+        consent: "写っている物を見分けるために、撮った写真を縮めたものと、できあがった絵を、AI(Google Gemini)に送ります。どちらも保存されず、学習にも使われません。", consentCheck: "AIに送ることに同意します", start: "始める", policy: "プライバシーポリシー", withdraw: "AIへの送信をやめる",
         fileTitle: "いらすとカメラ", fileArt: "イラスト", filePhoto: "写真")
 }
