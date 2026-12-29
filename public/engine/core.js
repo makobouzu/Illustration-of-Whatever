@@ -7,6 +7,7 @@ import { KINDS, COCO, HUMAN, MANY, BACKS, CROWD, HARSH, TOWN, plain } from './ki
 import { AREAS, WEAR, STRETCH, FLAT, SIDE } from './areas.js';
 import { STAGES } from './stages.js';
 import { LIST, GROUPS, WEIGHT, HINT } from './tags.js';
+import { aim } from './eye.js';
 
 export const G = 256; // 領域と見比べに使う格子の長辺
 export const T = 12; // 素材の縮図の一辺
@@ -157,6 +158,15 @@ export class Library {
     if (this.back.length < 5) this.back = all.filter((i) => this.fill[i] > 0.985 && wide(i) && !(this.flag[i] & (FLAG.human | FLAG.group | FLAG.solo)));
   }
 
+  // 絵を見て作った索引を使う。人の有無と顔の向きは、題名や色からの推測より、こちらを優先する
+  see(eye) {
+    this.eye = eye;
+    for (let i = 0; i < this.n; i++) {
+      if (eye.key[i] === '-' && eye.pose[i] === '-' && !eye.look[i]) continue;
+      this.folk[i] = eye.count[i] > 0 || (eye.pose[i] !== '-' && eye.range[i] !== 'o') ? 1 : 0;
+      if (eye.count[i] === 1) this.look[i] = eye.face[i] ? eye.face[i][0] * 0.2 : 0;
+    }
+  }
   // 顔が描かれた素材の印を、題名から分かった人の絵の印に足す
   mark(face) { this.folk = this.folk.map((v, i) => (v || face[i] ? 1 : 0)); }
 
@@ -345,7 +355,7 @@ export class Engine {
         o.tags = this.lib.read(e.subarray(i * D, (i + 1) * D), this.lib.photoMean, near, (o.x1 - o.x0 + 1) / (o.y1 - o.y0 + 1), o.cls !== 0, o.y1 > gh - 4);
         o.near = near;
         o.lap = o.cls === 0 && det.some((d) => (d.c === 15 || d.c === 16) && this.within(d.b, o, scene) > 0.6);
-        if (o.cls === 0) { this.body(o, gw, gh); if (!o.look && o.say && /left|right/.test(o.say.facing)) o.look = o.say.facing === 'right' ? 1 : -1; }
+        if (o.cls === 0) { this.body(o, gw, gh); if (!o.look && o.say && /left|right/.test(o.say.facing)) o.look = /right/.test(o.say.facing) ? 1 : -1; }
         o.sure = Math.min(1, o.area / (gw * gh) / 0.03); if (o.cls === 0 && HINT.some(([c]) => near.has(c))) o.sure = Math.max(o.sure, 0.75); // 小さく写ったものは札があてにならない
       });
     }
@@ -485,8 +495,8 @@ export class Engine {
     o.cut = null; if (!this.faces) return;
     const at = (t) => LIST.findIndex((x) => x.en === t), P = (t) => o.tags[at(t)], put = (t, v) => { const g = LIST[at(t)].g; LIST.forEach((x, k) => { if (x.g === g) o.tags[k] *= 1 - v; }); o.tags[at(t)] += v; };
     const w = o.x1 - o.x0 + 1, h = o.y1 - o.y0 + 1, top = o.y0 < 3, foot = o.y1 > gh - 4, side = o.x0 < 3 || o.x1 > gw - 4;
-    const face = o.say?.facing === 'back' ? undefined : this.faces.filter((f) => bit(o.bits, Math.round(f.y) * G + Math.round(f.x)) && f.x > o.x0 - 2 && f.x < o.x1 + 2 && f.y > o.y0 - 2 && f.y < o.y1 + 2 && f.w < w * 1.2).sort((a, b) => b.w * b.h - a.w * a.h)[0];
-    if (o.say?.facing === 'back' && !face) { put('the back of a person seen from behind', 0.9); if (!top) return; }
+    const face = /back/.test(o.say?.facing) ? undefined : this.faces.filter((f) => bit(o.bits, Math.round(f.y) * G + Math.round(f.x)) && f.x > o.x0 - 2 && f.x < o.x1 + 2 && f.y > o.y0 - 2 && f.y < o.y1 + 2 && f.w < w * 1.2).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    if (/back/.test(o.say?.facing) && !face) { put('the back of a person seen from behind', 0.9); if (!top) return; }
     o.face = !!face; o.look = face && Math.abs(face.side) > 0.18 ? Math.sign(face.side) : 0;
     if (face) {
       o.chin = [face.x, face.y + face.h / 2, face.h];
@@ -1010,7 +1020,7 @@ export class Engine {
     const lib = this.lib, n = lib.n, q = this.query(r.e), sem = new Float32Array(n), known = r.cls !== undefined || !!r.hint;
     let top;
     // 説明された物は、題名の合う素材だけから選ぶ。合う素材がなければ描かず、面のままにする
-    const only = r.picks?.length ? r.picks : r.picks && r.cls !== 0 && !r.say ? [] : !r.strict || r.free ? null : r.cls !== 0 ? this.named(r) : lib.names && (r.say ? r.say.facing === 'back' : r.area < s.gw * s.gh * 0.03) ? ((this.pose ??= {})[r.say ? 'b' : 'c'] ??= lib.names.list.map((t, i) => ((r.say ? BACKS : CROWD).test(plain(t)) && !(lib.flag[i] & FLAG.plain) ? i : -1)).filter((i) => i >= 0)) : null; if (only && !only.length) return null;
+    const only = r.picks?.length ? r.picks : r.picks && r.cls !== 0 && !r.say ? [] : !r.strict || r.free ? null : r.cls !== 0 ? this.named(r) : lib.names && (r.say ? /back/.test(r.say.facing) : r.area < s.gw * s.gh * 0.03) ? ((this.pose ??= {})[r.say ? 'b' : 'c'] ??= lib.names.list.map((t, i) => ((r.say ? BACKS : CROWD).test(plain(t)) && !(lib.flag[i] & FLAG.plain) ? i : -1)).filter((i) => i >= 0)) : null; if (only && !only.length) return null;
     if (known) {
       // 何か分かった物：同じ種類の素材に絞り、その中で様子と形が近いものを選ぶ
       const like = r.cls === undefined ? null : lib.like(r.cls), tone = this.tone(s, r), still = r.cls === undefined ? !ALIVE.test(r.say?.names.join() ?? '') : r.cls > 0 && (r.cls < 14 || r.cls > 23);
@@ -1055,7 +1065,7 @@ export class Engine {
     for (const i of top) {
       let f = this.fit(s, r, i);
       if (stretch) for (const k of [0.72, 0.85, 1.18, 1.4]) { const g = this.fit(s, r, i, null, k); if (g.v - Math.abs(Math.log(k)) * 0.12 > f.v) f = g; }
-      const score = sem[i] - (r.picks ? Math.max(0, r.picks.indexOf(i)) * 0.45 : 0) + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) + f.way * 0.3 - Math.min(4, lib.used[i]) * (r.cls === 0 && areas0(r) ? 0.8 : known ? 0.16 : 0.4);
+      const score = sem[i] - (r.picks ? Math.max(0, r.picks.indexOf(i)) * 0.45 : 0) + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) + f.way * 0.3 + (lib.eye && r.say ? lib.eye.turn(i, aim(r.say.facing), lib.flag[i] & FLAG.letter) * 0.3 + (r.cls === 0 ? lib.eye.act(i, r.say.pose) * 0.25 : 0) : 0) - Math.min(4, lib.used[i]) * (r.cls === 0 && areas0(r) ? 0.8 : known ? 0.16 : 0.4);
       if (!win || score > win.score) win = { ...f, i, score, sem: sem[i] };
     }
     // 形の合う絵がないかたまりは、面と同じように、絵の一部を形どおりに切り抜いて使う
@@ -1082,17 +1092,30 @@ export class Engine {
   shortlist(things) {
     const lib = this.lib, list = lib.names.list, scenes = new Set([...Object.values(STAGES).map((g) => g.title), 'シャッター通り', '高層ビル']); this.table();
     const find = (w, live, n, type) => { const v = lib.names.match([w]); return hits(v).filter((i) => v[i] > (type ? 0.07 : 0.14) && !(lib.flag[i] & (FLAG.plain | FLAG.back)) && (live || !lib.folk[i]) && (!type || ((lib.folk[i] || /人|男|女|客|員/.test(list[i])) && !/人形|達|たち|家族|夫婦|カップル|集団|親子|キャラクター/.test(list[i]) && ok(plain(list[i]), type)))).sort((a, b) => v[b] - v[a]).slice(0, n); };
+    const eye = lib.eye;
     return things.map((t) => {
-      const at = new Set(), human = HUMAN.test(t.names[t.names.length - 1]), live = human || ALIVE.test(t.names.join()), type = t.names[t.names.length - 1];
-      if (!human) for (const w of [...new Set([t.kind, ...t.names])]) for (const k of KINDS[w] ?? []) for (const i of this.titles.get(k) ?? []) if (at.size < 10) at.add(i);
+      const at = new Set(), type = t.names[t.names.length - 1], human = HUMAN.test(type), live = human || ALIVE.test(t.names.join()), want = aim(t.facing);
       // 背景ごと四角く描かれた絵は、四角い物にだけ使う
-      const square = STRETCH.test(t.names.join()), harsh = HARSH.test(t.names.join() + t.look), fit = (i) => (square || lib.fill[i] < 0.9 || lib.aspect[i] < 0.75) && (harsh || !HARSH.test(list[i])) && !scenes.has(plain(list[i])) && !/背景素材/.test(list[i]);
+      const square = STRETCH.test(t.names.join()), harsh = HARSH.test(t.names.join() + t.look), fit = (i) => (square || (eye ? eye.range[i] !== 's' : lib.fill[i] < 0.9 || lib.aspect[i] < 0.75)) && (harsh || !HARSH.test(list[i])) && !scenes.has(plain(list[i])) && !/背景素材/.test(list[i]);
+      // 向きと姿勢の合い具合。1人の人には、1人だけ描かれた絵を選ぶ
+      const extra = (i) => (eye ? eye.turn(i, want, lib.flag[i] & FLAG.letter) * (human ? 0.22 : 0.12) + (live ? eye.act(i, t.pose) * 0.2 : 0) + (human && eye.count[i] > 1 ? -0.5 : 0) : 0);
+      const said = eye ? eye.find([t.names[0], ...(t.search ?? []), ...String(t.look ?? '').split(/[、,。\s]/)]) : null;
+      if (!human) { const l = []; for (const w of [...new Set([t.kind, ...t.names])]) for (const k of KINDS[w] ?? []) for (const i of this.titles.get(k) ?? []) if (!l.includes(i)) l.push(i); l.slice(0, 16).map((i, k) => [i, extra(i) - k * 0.02]).sort((a, b) => b[1] - a[1]).slice(0, 10).forEach(([i]) => at.add(i)); }
       // 人は種類の名前(男性など)では探さない。動作や持ち物の言葉で探す
-      const lists = [...new Set([t.names[0], ...(t.search ?? []), ...(human ? [] : [type])])].map((w) => find(w, live, 12, human ? type : null).filter(fit).slice(0, 8));
-      for (let k = 0; k < 8 && at.size < 22; k++) for (const l of lists) if (l[k] !== undefined && at.size < 22) at.add(l[k]);
-      if (human) { let n = t.facing === 'back' ? 2 : at.size > 7 ? 5 : 1; list.forEach((s, i) => { if (n < 5 && (t.facing === 'back' ? BACKS : CROWD).test(plain(s)) && !(lib.flag[i] & FLAG.plain) && fits(plain(s), type)) { n++; at.add(i); } }); }
-      const from = at.size; if (!human) for (const w of t.like ?? []) for (const i of find(w, false, 6).filter(fit).slice(0, 3)) at.add(i);
-      return { at: [...at], from: at.size > from ? from : -1 };
+      const lists = [...new Set([t.names[0], ...(t.search ?? []), ...(human ? [] : [type])])].map((w) => { const l = find(w, live, eye ? 24 : 12, human ? type : null).filter((i) => fit(i) && (!eye || !human || eye.count[i] > 0)); return (eye ? l.map((i, k) => [i, extra(i) + Math.min(0.4, (said.get(i) ?? 0) * 0.12) - k * 0.03]).sort((a, b) => b[1] - a[1]).map(([i]) => i) : l).slice(0, 8); });
+      // 題名にはなくても、絵の見た目が合う素材
+      if (eye) {
+        const folk = (i) => lib.folk[i] && eye.count[i] === 1 && 'au'.includes(eye.range[i]) && ok(plain(list[i]), type) && !/キャラクター|人形|棒人間|シルエット/.test(list[i]) && (/女|婆/.test(type) ? /女|婆|ばあ|おばさん|母|ワンピース|スカート|ボブ|ロング|ポニー/ : /男|爺|じい|おじ|父|短髪|スーツ|ひげ|髭/).test(list[i] + eye.look[i]);
+        const pool = [...said].filter(([i, v]) => v > (human ? 0.5 : 0.7) && !(lib.flag[i] & (FLAG.plain | FLAG.back)) && fit(i) && (human ? folk(i) : live || !lib.folk[i])).map(([i, v]) => [i, v * 0.35 + extra(i) * 1.6]).sort((a, b) => b[1] - a[1]).slice(0, human ? 10 : 5).map(([i]) => i);
+        lists.splice(1, 0, pool);
+        // 裏側が見えている物は、後ろから描かれた数少ない素材を必ず候補に入れる
+        if (!human && want?.[1] < 0) for (let i = 0; i < lib.n; i++) if (eye.face[i]?.[1] < 0 && type.length && plain(list[i]).includes(type) && !lib.folk[i] && fit(i) && at.size < 12) at.add(i);
+      }
+      for (let k = 0; k < 10 && at.size < 24; k++) for (const l of lists) if (l[k] !== undefined && at.size < 24) at.add(l[k]);
+      if (human) { const rear = /back/.test(t.facing); let n = rear ? 2 : at.size > 7 ? 5 : 1; list.forEach((s, i) => { if (n < 5 && (rear ? BACKS : CROWD).test(plain(s)) && !(lib.flag[i] & FLAG.plain) && fits(plain(s), type)) { n++; at.add(i); } }); }
+      // 見立て。AIが挙げた別の物と、絵の輪郭がこの物に似ている素材
+      const from = at.size; if (!human) { for (const w of t.like ?? []) for (const i of find(w, false, 6).filter(fit).slice(0, 3)) at.add(i); if (eye) for (const [i] of [...eye.find([type, t.kind].filter(Boolean), eye.like)].filter(([i, v]) => v > 0.5 && fit(i) && !lib.folk[i] && !(lib.flag[i] & (FLAG.plain | FLAG.back))).sort((a, b) => b[1] + extra(b[0]) - a[1] - extra(a[0])).slice(0, 3)) at.add(i); }
+      return { at: [...at].slice(0, 32), from: at.size > from ? from : -1 };
     });
   }
 
@@ -1169,7 +1192,9 @@ export class Engine {
     // 顔が左右のどちらを向いているか分かっていれば、逆を向く置き方は減点する
     const way = r.dir && lib.note ? r.dir * Math.max(-1, Math.min(1, lib.note[i] / 35)) : 0, facing = way ? way * 0.22 : r.look && Math.abs(lib.look[i]) > 0.03 ? r.look * Math.sign(lib.look[i]) * 0.12 : 0;
     // 左右を裏返すのは、向きのある生き物と乗り物だけ。看板などの文字が裏返るのを防ぐ
-    const flips = lib.flag[i] & FLAG.letter || (r.strict && !(r.cls >= 0 && r.cls < 24) && !ALIVE.test(r.say?.names.join() ?? '')) ? [0] : [0, 1];
+    let flips = lib.flag[i] & FLAG.letter || (r.strict && !(r.cls >= 0 && r.cls < 24) && !ALIVE.test(r.say?.names.join() ?? '')) ? [0] : [0, 1];
+    // 写真の向きと素材の向きが両方分かっていれば、裏返すかどうかはそれで決まる(家具なども同じ)
+    const to = lib.eye && r.say ? aim(r.say.facing) : null, own = lib.eye?.face[i]; if (to && own && to[0] && own[0] && !(lib.flag[i] & FLAG.letter)) flips = [to[0] === own[0] ? 0 : 1];
     let best = null;
     const test = (x, y, h, rot, flip, turned = best?.turned, loss = 0) => {
       const w = h * asp, c = Math.cos(rot), sn = Math.sin(rot), o = i * T * T;

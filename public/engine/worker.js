@@ -1,6 +1,7 @@
 import * as ort from '/ort/ort.wasm.min.mjs';
 import { Engine, Library } from './core.js';
 import { Names, faces } from './names.js';
+import { Eye, seal } from './eye.js';
 import { plain } from './kinds.js';
 
 ort.env.wasm.wasmPaths = '/ort/';
@@ -64,7 +65,7 @@ async function open(remote) {
   const R = new Uint32Array(rec);
   lib = new Library({ rec: R, emb: new Int8Array(emb), thumb: new Uint16Array(thumb), proj: new Float32Array(proj), tag: tag && new Uint32Array(tag), note: note && new Int8Array(note), front: f(front), tagEmb: f(tags), conceptEmb: f(con), classEmb: f(cls), photoMean: Float32Array.from(pm) });
   engine = new Engine(run, lib);
-  titles = () => (lib.names ? null : get(`${base}/names.json${q}`).then((r) => r.json()).then(async (l) => { lib.names = new Names(l); lib.mark(faces(l, new Uint32Array(await bin('/engine/faces.bin')))); }).catch(() => {}));
+  titles = () => (lib.names ? null : get(`${base}/names.json${q}`).then((r) => r.json()).then(async (l) => { lib.names = new Names(l); lib.mark(faces(l, new Uint32Array(await bin('/engine/faces.bin')))); try { const t = await get('/engine/eye.txt').then((r) => r.text()); if (t.slice(0, t.indexOf('\n')) === `${l.length} ${seal(l)}`) lib.see(new Eye(t)); } catch {} }).catch(() => {}));
   const where = new Uint32Array(lib.n * 2); for (let i = 0; i < lib.n; i++) { where[i * 2] = R[i * 8 + 1]; where[i * 2 + 1] = R[i * 8 + 2]; }
   self.postMessage({ type: 'library', base, built: meta.built, where }, [where.buffer]);
 }
@@ -74,7 +75,7 @@ const load = (remote) => (ready ??= (async () => { await open(remote); for (cons
 async function choose(things, test) {
   if (!things.length || !lib.names) return null;
   try {
-    const got = engine.shortlist(things), at = got.map((g) => g.at), body = JSON.stringify({ things: things.map((t, k) => ({ name: t.names[0], look: t.look, facing: t.facing, from: got[k].from, titles: at[k].map((i) => plain(lib.names.list[i])), hues: at[k].map((i) => engine.hue(i)) })) });
+    const got = engine.shortlist(things), at = got.map((g) => g.at), body = JSON.stringify({ things: things.map((t, k) => ({ name: t.names[0], look: t.look, facing: t.facing, pose: t.pose, notes: lib.eye ? at[k].map((i) => lib.eye.note(i)) : [], from: got[k].from, titles: at[k].map((i) => plain(lib.names.list[i])), hues: at[k].map((i) => engine.hue(i)) })) });
     const r = await fetch('/api/choose', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(test ? { 'X-Test': '1' } : {}) }, body, signal: AbortSignal.timeout(23000) }); if (!r.ok) return null;
     return (await r.json()).picks.map((p, k) => p && p.map((n) => at[k][n]));
   } catch { return null; }
