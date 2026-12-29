@@ -387,7 +387,7 @@ export class Engine {
     // 説明があるときは、足元が下にある物ほど手前に置く。大きな物の中に収まっている物(建物の看板など)は、その手前にする
     if (areas) {
       const h = scene.gh, z = new Map(all.map((o) => [o, (o.y1 > h - 3 ? h + o.area / (gw * gh) : o.y1) + (o.say?.depth ? (o.say.depth - 5) * h * 0.12 : (o.y1 / h - 0.5) * h * 0.6)])), box = (o) => (o.x1 - o.x0 + 1) * (o.y1 - o.y0 + 1);
-      for (let t = 0; t < 3; t++) for (const a of all) for (const b of all) { if (a === b || box(a) > box(b) * 0.6) continue; const x = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1, y = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1; if (x > 0 && y > 0 && x * y > box(a) * 0.75 && !(b.cls === 0 || (b.cls > 0 && b.cls < 9)) && !(b.say && !STRETCH.test(b.say.names.join())) && (a.say?.depth ?? 5) >= (b.say?.depth ?? 5) - 1 && z.get(a) <= z.get(b)) z.set(a, z.get(b) + 0.01); }
+      for (let t = 0; t < 3; t++) for (const a of all) for (const b of all) { if (a === b || box(a) > box(b) * 0.6) continue; const x = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1, y = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1; if (x > 0 && y > 0 && x * y > box(a) * 0.75 && !(b.cls === 0 || (b.cls > 0 && b.cls < 9)) && !(b.say && !STRETCH.test(b.say.names.join()) && !/ソファ|椅子|イス|ベンチ|スツール/.test(b.say.names.join())) && (a.say?.depth ?? 5) >= (b.say?.depth ?? 5) - 1 && z.get(a) <= z.get(b)) z.set(a, z.get(b) + 0.01); }
       all.sort((a, b) => z.get(a) - z.get(b));
     }
     // 人は、一緒に写っている物ごと描かれた絵を優先して先に決める。手に持った物は、その絵に任せて重ねない
@@ -400,18 +400,14 @@ export class Engine {
       if (r.cls > 0 && !(r.strict && r.area > gw * gh * 0.03) && this.held(p, r, folks, gh)) continue;
       if (r.cls === 0 && !r.part) folks.push([p, r]);
       this.lib.used[p.i]++; pick.set(r, p);
-      // 横を向いた壁に付いた窓やポスターは、壁と一緒に傾ける
-      if (areas && r.cls !== 0 && !p.clip && FLAT.test(r.say?.names[r.say.names.length - 1] ?? '')) {
-        const w = areas.find((a) => (a.side === 2 || a.side === 3) && bit(a.bits, Math.max(0, Math.min(gh - 1, Math.round(p.y))) * G + Math.max(0, Math.min(gw - 1, Math.round(p.x))))), v = w && this.point(w);
-        if (v) p.lean = { x: v[1] * scene.gw, y: v[0] * scene.gh };
-      }
+      if (areas) this.lean(scene, areas, r, p);
       // 決まった物から順に見せる。重なりの順番は order で伝える
       if (areas) { p.layer = 2; p.en = r.say?.en; p.order = all.indexOf(r) + 1; on({ type: 'piece', piece: this.out(p, scene) }); }
     }
     if (areas) { for (const r of all) if (pick.has(r)) placed.push(pick.get(r)); }
     else for (const r of all) { const p = pick.get(r); if (!p) continue; this.lib.used[p.i]--; put(p, 2); }
     // 見比べて直すための控え。番号は重なりの順番と同じ
-    this.last = areas ? { scene, all, pick, told } : null;
+    this.last = areas ? { scene, all, pick, told, areas } : null;
     on({ type: 'done', count: placed.length, notes: areas ? all.map((r) => { const p = pick.get(r); if (!p || p.i === undefined) return null; const c = this.out(p, scene); return { name: r.say?.names[0] ?? this.lib.names.list[p.i].replace(/の?イラスト/g, ''), x: c.x, y: c.y, h: c.h, w: c.w, picks: [p.i, ...(r.alts ?? []).filter((i) => i !== p.i)].slice(0, 4) }; }) : null });
     return placed.map((p) => this.out(p, scene));
   }
@@ -429,7 +425,7 @@ export class Engine {
   }
   // 見比べた結果のとおりに直す。直した1枚ずつを、もとの番号とともに知らせる
   revise(fix, add, picks, on) {
-    if (!this.last) return; const { scene, all, pick } = this.last, px = (b) => [(b[1] / 1000) * scene.w, (b[0] / 1000) * scene.h, (b[3] / 1000) * scene.w, (b[2] / 1000) * scene.h];
+    if (!this.last) return; const { scene, all, pick, areas } = this.last, px = (b) => [(b[1] / 1000) * scene.w, (b[0] / 1000) * scene.h, (b[3] / 1000) * scene.w, (b[2] / 1000) * scene.h];
     const send = (p, order, say) => { p.layer = 2; p.en = say?.en; p.order = order; on({ type: 'piece', piece: this.out(p, scene), instead: order }); };
     for (const f of fix) {
       const r = all[f.no - 1], old = r && pick.get(r); if (!old) continue;
@@ -439,7 +435,7 @@ export class Engine {
       if (f.act === 'swap' && r.cls !== 0 && this.lib.folk[old.i]) continue;
       this.lib.used.fill(0);
       const q = { ...r, ...(f.act === 'move' ? this.frame(scene, px(f.box)) : {}), picks: [i], part: undefined, cut: null }, p = this.choose(scene, q); if (!p || (p.i !== i && f.act === 'swap')) continue;
-      pick.set(r, p); send(p, f.no, r.say);
+      this.lean(scene, areas, r, p); pick.set(r, p); send(p, f.no, r.say);
     }
     add.forEach((t, k) => {
       if (!picks[k]?.length) return; this.lib.used.fill(0);
@@ -786,6 +782,12 @@ export class Engine {
     const a0 = Math.min(...l), a1 = Math.max(...l), b0 = Math.min(...r), b1 = Math.max(...r); if (Math.min(a0, b0) < 5 || Math.max(a1, b1) > 995 || a1 - a0 < 40 || b1 - b0 < 40) return;
     const p = a1 - a0, q = b1 - b0; if (Math.abs(Math.log(p / q)) < 0.1) { a.side = SIDE.front; return; }
     const t = p / (p - q); a.side = q < p ? SIDE.left : SIDE.right; a.v = [a0 + (b0 - a0) * t, x0 + w * t];
+  }
+  // 横を向いた壁に付いた窓やポスターは、壁と一緒に傾ける
+  lean(s, areas, r, p) {
+    if (!areas || r.cls === 0 || p.clip || !FLAT.test(r.say?.names[r.say.names.length - 1] ?? '')) return;
+    const at = Math.max(0, Math.min(s.gh - 1, Math.round(p.y))) * G + Math.max(0, Math.min(s.gw - 1, Math.round(p.x))), w = areas.find((a) => (a.side === SIDE.left || a.side === SIDE.right) && bit(a.bits, at)), v = w && this.point(w);
+    if (v) p.lean = { x: v[1] * s.gw, y: v[0] * s.gh };
   }
   // 面の消失点を確かめる。面の中や近すぎる所にあるときは、遠近を付けない
   point(a) {
