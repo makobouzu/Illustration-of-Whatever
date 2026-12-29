@@ -1,0 +1,14 @@
+{
+  "rules": [
+    {
+      "id": "whatever",
+      "allowed": {
+        "methods": ["GET", "HEAD"],
+        "origins": ["https://illustration-of-whatever.vercel.app", "https://illustration-of-whatever-git-prototype-makobouzus-projects.vercel.app", "http://localhost:3000"],
+        "headers": ["range"]
+      },
+      "exposeHeaders": ["content-range"],
+      "maxAgeSeconds": 86400
+    }
+  ]
+}

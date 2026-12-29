@@ -27,17 +27,18 @@ node scripts/index-materials.mjs materials/irasutoya public/irasutoya
 素材は、画像をつなげた `pack-NN.bin`(1個約12MB)と、選ぶための小さな索引に分かれる。
 アプリは索引だけを最初に読み、画像は選ばれた1枚ずつを範囲指定(Range)で読む。
 
-公開するときは `public/irasutoya` の中身を Cloudflare R2 などに置き、Vercelの環境変数に住所を入れる。
+公開するときは、素材集を Cloudflare R2 に置き、Vercelの環境変数に住所を入れる。
+
+```
+npx wrangler login
+npm run upload
+```
 
 ```
 NEXT_PUBLIC_MATERIALS_URL=https://<置き場所>
 ```
 
-置き場所には、作品のURLからの読み取りを許すCORSを設定する。
-
-```json
-[{ "AllowedOrigins": ["https://<作品のURL>"], "AllowedMethods": ["GET"], "AllowedHeaders": ["range"], "ExposeHeaders": ["content-range"], "MaxAgeSeconds": 86400 }]
-```
+読み取りを許す作品の住所は `library/cors.json` に書く。住所を変えたら、直してもう一度 `npm run upload`。
 
 ## 説明するAI
 
