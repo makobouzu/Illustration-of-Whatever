@@ -3,7 +3,7 @@
 
 import { WORN } from './classes.js';
 import { ALIVE } from './names.js';
-import { KINDS, HUMAN, MANY, BACKS, CROWD, plain } from './kinds.js';
+import { KINDS, COCO, HUMAN, MANY, BACKS, CROWD, plain } from './kinds.js';
 import { AREAS, WEAR, STRETCH } from './areas.js';
 import { LIST, GROUPS, WEIGHT, HINT } from './tags.js';
 
@@ -86,6 +86,10 @@ const LOOSE = new Set([25, 34, 35, 36, 37, 38, 42, 43, 44, 46, 65, 67, 73, 76, 7
 const HELD = new Set([25, 26, 30, 31, 32, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 63, 65, 66, 67, 73, 76, 78, 79]);
 // 決まった輪郭がなく、広がっている物
 const SPREAD = /布団|毛布|ブランケット|シーツ|タオルケット/;
+const areas0 = (r) => r.strict; // 同じ人の絵を並べない
+// 題名の性別と年代が、説明と食い違わないか
+const ok = (title, type) => { const F = /女|婆/.test(type), kid = /子$|赤/.test(type), old = /爺|婆/.test(type), f = /女|おばさん|婆|ばあ|母|メイド/.test(title), m = /男|おじさん|爺|じい|父/.test(title); return !(F && m && !f) && !(!F && f && !m) && !(!kid && /の子|少年|少女|子供|赤ちゃん|小学生/.test(title)) && !(!old && /爺|婆|じい|ばあ|老人|高齢/.test(title)); };
+const fits = (title, type) => { const f = /女|おばさん|婆/.test(title), old = /爺|婆/.test(title), kid = /子|少年|少女/.test(title), F = /女|婆/.test(type); return f === F && old === /爺|婆/.test(type) && kid === /子$/.test(type); };
 const LOW = new Set(['道路', '石畳', 'タイル', '芝生', '土', '砂', '水', '雪', '木の床', '畳']); // 地面や床。上へは広がりにくくする
 const BABY = LIST.findIndex((t) => t.en === 'a person holding a baby or a pet');
 const BANDS = [[0, 0.17], [0.42, 0.67], [0.7, 0.95]];
@@ -335,6 +339,11 @@ export class Engine {
     if (areas) {
       // 素材選びのAIの答えを待つ。届かなければ、題名と対応表だけで選ぶ
       const picks = await opt.picks; if (picks) for (const o of objects) { const k = told.things.indexOf(o.say); if (k >= 0 && picks[k]) o.picks = picks[k]; }
+      // 同じ物が並んでいるときは、同じ素材でそろえる
+      const first = new Map(); for (const o of objects) if (o.cls !== 0 && o.picks?.length) first.set(o.picks[0], (first.get(o.picks[0]) ?? 0) + 1);
+      for (const o of objects) if (o.cls !== 0 && first.get(o.picks?.[0]) > 1) o.picks = o.picks.slice(0, 1);
+      // 説明にない検出物は、同じ種類の物に選ばれた素材か、対応表の素材で描く
+      for (const o of objects) if (!o.say && o.cls > 0) { const k = told.things.findIndex((t, j) => t.cls === o.cls && picks?.[j]?.length); o.picks = k >= 0 ? picks[k].slice(0, 1) : (KINDS[COCO[o.cls]] ?? []).flatMap((t) => this.titles?.get(t) ?? []); }
     }
     const vague = (r) => (r.cls === undefined && !r.hint ? 0 : 1);
     all.sort((a, b) => vague(a) - vague(b) || b.area - a.area);
@@ -483,11 +492,11 @@ export class Engine {
       const iou = (a, b) => { const x = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), y = Math.min(a[3], b[3]) - Math.max(a[1], b[1]); return x > 0 && y > 0 ? (x * y) / (size(a) + size(b) - x * y) : 0; };
       const pairs = []; told.things.forEach((t, k) => { t.b = px(t.box); objects.forEach((o) => { const v = iou(t.b, o.box); if (v > 0.4) pairs.push([v, k, o]); }); });
       const done = new Set(); pairs.sort((a, b) => b[0] - a[0]);
-      for (const [, k, o] of pairs) if (!done.has(k) && !o.say) { o.say = told.things[k]; done.add(k); if (told.areas?.length) Object.assign(o, trim(o, o.say.b)); }
+      for (const [, k, o] of pairs) if (!done.has(k) && !o.say) { o.say = told.things[k]; o.say.cls = o.cls; done.add(k); if (told.areas?.length) Object.assign(o, trim(o, o.say.b)); }
       const rest = told.things.filter((t, k) => !done.has(k) && size(t.b) < s.w * s.h * 0.6 && !objects.some((o) => iou(t.b, o.box) > 0.55));
       if (rest.length) {
         const { masks } = await this.run.dec(emb, Float32Array.from(rest.flatMap((t) => t.b.map((v) => v * k))), Float32Array.from(rest.flatMap(() => [2, 3])), rest.length);
-        rest.forEach((t, j) => { const g = trim(read(masks, j * 4 * G * G), t.b); if (g.area > total * 0.0015 && g.area < total * 0.5) more.push({ ...g, cls: undefined, say: t, box: t.b }); });
+        rest.forEach((t, j) => { const g = trim(read(masks, j * 4 * G * G), t.b); if (g.area > total * (told.areas?.length ? 0.0004 : 0.0015) && g.area < total * 0.5) more.push({ ...g, cls: undefined, say: t, box: t.b }); });
       }
     }
     // 説明に出てこず、自信もない大きな検出は、見間違いとして捨てる
@@ -500,7 +509,7 @@ export class Engine {
         if (o.say && MANY.test(o.say.names.join())) { if (o.cls !== 0) return false; o.say = null; }
         if (o.cls === undefined && HUMAN.test(o.say.names[o.say.names.length - 1])) o.cls = 0;
         if (o.cls === 0) return true;
-        if (!o.say) return o.p >= 0.6 && !(o.cls > 23 && o.cls < 29) && !folk.some((q) => inner(o, q) > 0.7) && !more.some((f) => f.area > o.area && inner(o, f) > 0.8);
+        if (!o.say) return o.p >= 0.6 && (KINDS[COCO[o.cls]] || told.things.some((t) => t.cls === o.cls)) && !(o.cls > 23 && o.cls < 29) && !folk.some((q) => inner(o, q) > 0.7) && !more.some((f) => f.area > o.area && inner(o, f) > 0.8);
         return !(WEAR.test(o.say.names[o.say.names.length - 1]) && folk.some((q) => q.area > o.area && inner(o, q) > 0.6));
       });
       on({ type: 'scan', done: 1, total: 2 });
@@ -603,14 +612,16 @@ export class Engine {
     // 細かい島をならす
     for (let t = 0; t < 5; t++) { const old = own.slice(), n = new Uint8Array(areas.length); for (let y = 0; y < s.gh; y++) for (let x = 0; x < s.gw; x++) { n.fill(0); let b = Math.max(0, old[y * G + x]); for (let v = Math.max(0, y - 3); v <= Math.min(s.gh - 1, y + 3); v++) for (let u = Math.max(0, x - 3); u <= Math.min(s.gw - 1, x + 3); u++) { const k = old[v * G + u]; if (k >= 0 && ++n[k] > n[b]) b = k; } own[y * G + x] = b; } }
     // 1つの面の中で、まとまった形で明るさの違う所を、別の面に分ける
-    planes.sort((a, b) => b.v - a.v);
+    const told0 = areas.length; planes.sort((a, b) => b.v - a.v);
     for (const f of planes) {
-      if (areas.length > 14) break;
+      if (areas.length > told0 + 3) break;
       const n = new Map(), inn = new Map(), rest = new Map(), add = (m, k, i) => { const v = m.get(k) ?? [0, 0, 0, 0]; for (let c = 0; c < 3; c++) v[c] += s.lab[i * 3 + c]; v[3]++; m.set(k, v); }; let all = 0;
       for (let y = 0; y < s.gh; y++) for (let x = 0; x < s.gw; x++) { const i = y * G + x, k = own[i]; if (hide[i] || k < 0) continue; if (bit(f.bits, i)) { n.set(k, (n.get(k) ?? 0) + 1); all++; add(inn, k, i); } else add(rest, k, i); }
-      const [k, c] = [...n].sort((a, b) => b[1] - a[1])[0] ?? []; if (k === undefined || c < all * 0.75 || !['壁', '天井', '布'].includes(areas[k].kind)) continue;
+      const [k, c] = [...n].sort((a, b) => b[1] - a[1])[0] ?? []; if (k === undefined || c < all * 0.75 || !['壁', '木の壁', '天井', '布'].includes(areas[k].kind)) continue;
       const a = inn.get(k), b = rest.get(k); if (!b || b[3] < s.gw * s.gh * 0.02 || a[3] < s.gw * s.gh * 0.02) continue;
-      if (Math.hypot(a[0] / a[3] - b[0] / b[3], a[1] / a[3] - b[1] / b[3], a[2] / a[3] - b[2] / b[3]) < 5) continue;
+      if (Math.hypot(a[0] / a[3] - b[0] / b[3], a[1] / a[3] - b[1] / b[3], a[2] / a[3] - b[2] / b[3]) < 7) continue;
+      // 形がいびつな所は分けない
+      if (f.area / ((f.x1 - f.x0 + 1) * (f.y1 - f.y0 + 1)) < 0.45) continue;
       areas.push({ kind: areas[k].kind }); for (let i = 0; i < N; i++) if (own[i] === k && bit(f.bits, i)) own[i] = areas.length - 1;
     }
     areas.forEach((a, k) => {
@@ -803,7 +814,7 @@ export class Engine {
     const lib = this.lib, n = lib.n, q = this.query(r.e), sem = new Float32Array(n), known = r.cls !== undefined || !!r.hint;
     let top;
     // 説明された物は、題名の合う素材だけから選ぶ。合う素材がなければ描かず、面のままにする
-    const only = r.picks?.length ? r.picks : r.picks && r.cls !== 0 ? [] : !r.strict || r.free ? null : r.cls !== 0 ? this.named(r) : lib.names && (r.say ? r.say.facing === 'back' : r.area < s.gw * s.gh * 0.03) ? ((this.pose ??= {})[r.say ? 'b' : 'c'] ??= lib.names.list.map((t, i) => ((r.say ? BACKS : CROWD).test(plain(t)) && !(lib.flag[i] & FLAG.plain) ? i : -1)).filter((i) => i >= 0)) : null; if (only && !only.length) return null;
+    const only = r.picks?.length ? r.picks : r.picks && r.cls !== 0 && !r.say ? [] : !r.strict || r.free ? null : r.cls !== 0 ? this.named(r) : lib.names && (r.say ? r.say.facing === 'back' : r.area < s.gw * s.gh * 0.03) ? ((this.pose ??= {})[r.say ? 'b' : 'c'] ??= lib.names.list.map((t, i) => ((r.say ? BACKS : CROWD).test(plain(t)) && !(lib.flag[i] & FLAG.plain) ? i : -1)).filter((i) => i >= 0)) : null; if (only && !only.length) return null;
     if (known) {
       // 何か分かった物：同じ種類の素材に絞り、その中で様子と形が近いものを選ぶ
       const like = r.cls === undefined ? null : lib.like(r.cls), tone = this.tone(s, r), still = r.cls === undefined ? !ALIVE.test(r.say?.names.join() ?? '') : r.cls > 0 && (r.cls < 14 || r.cls > 23);
@@ -843,7 +854,7 @@ export class Engine {
     for (const i of top) {
       let f = this.fit(s, r, i);
       if (stretch) for (const k of [0.72, 0.85, 1.18, 1.4]) { const g = this.fit(s, r, i, null, k); if (g.v - Math.abs(Math.log(k)) * 0.12 > f.v) f = g; }
-      const score = sem[i] - (r.picks ? Math.max(0, r.picks.indexOf(i)) * 0.3 : 0) + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) + f.way * 0.3 - Math.min(4, lib.used[i]) * (known ? 0.16 : 0.4);
+      const score = sem[i] - (r.picks ? Math.max(0, r.picks.indexOf(i)) * 0.45 : 0) + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) + f.way * 0.3 - Math.min(4, lib.used[i]) * (r.cls === 0 && areas0(r) ? 0.6 : known ? 0.16 : 0.4);
       if (!win || score > win.score) win = { ...f, i, score, sem: sem[i] };
     }
     // 形の合う絵がないかたまりは、面と同じように、絵の一部を形どおりに切り抜いて使う
@@ -860,16 +871,20 @@ export class Engine {
     return win;
   }
 
-  // 素材選びのAIに見せる候補。検索語ごとに題名の近い物を集め、よく写る物は対応表の素材も足す
+  // 素材選びのAIに見せる候補。検索語ごとに題名の近い物を集め、対応表の素材と定型の人の絵は後ろに少しだけ足す。
+  // from から後ろは「見立て」(形や役割が似た別の物)の候補
   shortlist(things) {
     const lib = this.lib, list = lib.names.list; this.titles ??= list.reduce((m, t, i) => { const k = plain(t); (m.get(k) ?? m.set(k, []).get(k)).push(i); return m; }, new Map());
+    const find = (w, live, n, type) => { const v = lib.names.match([w]); return hits(v).filter((i) => v[i] > (type ? 0.07 : 0.14) && !(lib.flag[i] & (FLAG.plain | FLAG.back)) && (live || !lib.folk[i]) && (!type || ((lib.folk[i] || /人|男|女|客|員/.test(list[i])) && !/人形|達|たち|家族|夫婦|カップル|集団|親子|キャラクター/.test(list[i]) && ok(plain(list[i]), type)))).sort((a, b) => v[b] - v[a]).slice(0, n); };
     return things.map((t) => {
-      const at = new Set(), live = ALIVE.test(t.names.join()), human = HUMAN.test(t.names[t.names.length - 1]), ok = (i) => !(lib.flag[i] & (FLAG.plain | FLAG.back)) && (live || !lib.folk[i]), q = [...new Set([...t.names, t.kind, ...(t.search ?? [])].filter(Boolean))];
-      for (const w of q) for (const k of KINDS[w] ?? []) for (const i of this.titles.get(k) ?? []) if (at.size < 22) at.add(i);
-      if (human) list.forEach((s, i) => { if ((t.facing === 'back' ? BACKS : CROWD).test(plain(s)) && !(lib.flag[i] & FLAG.plain) && at.size < 22) at.add(i); });
-      const lists = q.map((w) => { const v = lib.names.match([w]); return topk(v, 40).filter((i) => v[i] > 0.12 && ok(i)).sort((a, b) => v[b] - v[a]); });
-      for (let k = 0; k < 12 && at.size < 36; k++) for (const l of lists) if (l[k] !== undefined && at.size < 36) at.add(l[k]);
-      return [...at];
+      const at = new Set(), human = HUMAN.test(t.names[t.names.length - 1]), live = human || ALIVE.test(t.names.join()), type = t.names[t.names.length - 1];
+      if (!human) for (const w of [...new Set([t.kind, ...t.names])]) for (const k of KINDS[w] ?? []) for (const i of this.titles.get(k) ?? []) if (at.size < 10) at.add(i);
+      // 人は種類の名前(男性など)では探さない。動作や持ち物の言葉で探す
+      const lists = [...new Set([t.names[0], ...(t.search ?? []), ...(human ? [] : [type])])].map((w) => find(w, live, 8, human ? type : null));
+      for (let k = 0; k < 8 && at.size < 22; k++) for (const l of lists) if (l[k] !== undefined && at.size < 22) at.add(l[k]);
+      if (human) { let n = 0; list.forEach((s, i) => { if (n < 5 && (t.facing === 'back' ? BACKS : CROWD).test(plain(s)) && !(lib.flag[i] & FLAG.plain) && fits(plain(s), type)) { n++; at.add(i); } }); }
+      const from = at.size; if (!human) for (const w of t.like ?? []) for (const i of find(w, false, 3)) at.add(i);
+      return { at: [...at], from: at.size > from ? from : -1 };
     });
   }
 
@@ -879,7 +894,7 @@ export class Engine {
     this.titles ??= lib.names.list.reduce((m, t, i) => { const k = plain(t); (m.get(k) ?? m.set(k, []).get(k)).push(i); return m; }, new Map());
     const live = ALIVE.test(r.say.names.join()), v = h.map((x, i) => (lib.flag[i] & (FLAG.plain | FLAG.group | FLAG.back) || (lib.folk[i] && !live) ? 0 : x));
     const names = [...r.say.names, r.say.kind].filter(Boolean), kind = KINDS[r.say.kind] ?? names.map((n) => KINDS[n]).find(Boolean);
-    const at = topk(v, 24), m = Math.max(...at.map((i) => v[i])), near = m >= (kind ? 0.6 : 0.42) ? at.filter((i) => v[i] > m * 0.75) : [];
+    const at = hits(v).sort((a, b) => v[b] - v[a]).slice(0, 24), m = Math.max(...at.map((i) => v[i])), near = m >= (kind ? 0.6 : 0.42) ? at.filter((i) => v[i] > m * 0.75) : [];
     return kind ? [...new Set([...kind.flatMap((t) => this.titles.get(t) ?? []), ...near])] : near;
   }
 
@@ -1053,6 +1068,9 @@ export class Engine {
     return out;
   }
 }
+
+// 値のある物の番号だけを集める
+function hits(v) { const r = []; for (let i = 0; i < v.length; i++) if (v[i] > 0.05) r.push(i); return r; }
 
 function topk(v, k) {
   k = Math.min(k, v.length);

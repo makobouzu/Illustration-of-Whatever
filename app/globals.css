@@ -32,6 +32,8 @@ h1 br{display:none}
 .typed b{font-weight:inherit}
 .typed i{display:inline-block;width:2px;height:1em;margin:0 2px;vertical-align:-.12em;background:currentColor;animation:blink 1s steps(1) infinite}
 .typed small{display:block;width:max-content;margin:16px auto 0;padding:0 12px;background:#fff;border-radius:8px;font-size:14px;line-height:24px;font-weight:400}
+
+.tag{position:absolute;left:0;top:0;max-width:min(320px,calc(100vw - 16px));padding:4px 12px;border-radius:8px;background:#fff;font-size:15px;line-height:24px;font-weight:700;text-align:center;pointer-events:none}
 @keyframes blink{50%{opacity:0}}
 .flip{position:absolute;left:calc(50% + 88px)}
 .pick{position:absolute;right:calc(50% + 88px);display:grid;cursor:pointer}

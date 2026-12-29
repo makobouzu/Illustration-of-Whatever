@@ -47,26 +47,34 @@ function tile(img, { crop: [a, b, c, d], size, rgb, kind }, long) {
 }
 
 // 「それ」のところに、見つけた物の名前を1文字ずつ入れては消す。文字は React を通さず直接書き換える
-function Typed({ names, placed, lang, ready }) {
-  const box = useRef(null), live = useRef(names), now = useRef(placed); live.current = names; now.current = placed;
+function Typed({ names, lang, ready }) {
+  const box = useRef(null), live = useRef(names); live.current = names;
   useEffect(() => {
     let stop = false; const el = box.current, first = lang === 'ja' ? 'それ' : 'whatever', wait = (ms) => new Promise((r) => setTimeout(r, ms)); el.textContent = first;
     (async () => {
-      for (let i = 0; !stop && !now.current; ) {
+      for (let i = 0; !stop; ) {
         if (!live.current.length) { await wait(120); continue; }
         if (i >= live.current.length) i = 0; // 終わるまで繰り返す
         const next = live.current[i++][lang] || live.current[i - 1].ja, slow = matchMedia('(prefers-reduced-motion:reduce)').matches;
         if (slow) { el.textContent = next; await wait(900); continue; }
-        while (el.textContent && !stop && !now.current) { el.textContent = el.textContent.slice(0, -1); await wait(16); }
-        for (let k = 1; k <= next.length && !stop && !now.current; k++) { el.textContent = next.slice(0, k); await wait(lang === 'ja' ? 62 : 34); }
+        while (el.textContent && !stop) { el.textContent = el.textContent.slice(0, -1); await wait(16); }
+        for (let k = 1; k <= next.length && !stop; k++) { el.textContent = next.slice(0, k); await wait(lang === 'ja' ? 62 : 34); }
         await wait(420);
       }
     })();
     return () => { stop = true; };
   }, [lang]);
-  // 絵を置き始めたら、実際に使った素材の題名をそのつど見せる
-  useEffect(() => { if (placed) box.current.textContent = placed[lang] || placed.ja; }, [placed, lang]);
   return <p className="typed" aria-hidden="true"><span>{lang === 'en' && 'Illustration of '}<b ref={box} /><i />{lang === 'ja' && 'のイラスト'}</span>{ready && <small>{ready}</small>}</p>;
+}
+
+// 素材の題名を、その絵の上に出す。画面の端からはみ出さない位置に寄せる
+function Tag({ tag, frame: f, text }) {
+  const el = useRef(null);
+  useEffect(() => {
+    const w = el.current.offsetWidth / 2 + 8, x = Math.max(w, Math.min(innerWidth - w, f.x + Math.max(0, Math.min(1, tag.x)) * f.w)), y = Math.max(96, Math.min(innerHeight - 128, f.y + Math.max(0, Math.min(1, tag.y)) * f.h));
+    el.current.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+  });
+  return <p ref={el} className="tag" role="status">{text}</p>;
 }
 
 export default function Whatever() {
@@ -85,7 +93,8 @@ export default function Whatever() {
   const [now, setNow] = useState(null); // いま置いた1枚
   const video = useRef(null), shot = useRef(null), canvas = useRef(null), stream = useRef(null), worker = useRef(null), shut = useRef(null), info = useRef(null);
   const [names, setNames] = useState([]); // 待っている間に見せる、見つけた物の名前
-  const [placed, setPlaced] = useState(null); // いま置いた素材の題名
+  const [tag, setTag] = useState(null); // 絵の上に出す、素材の題名
+  const hits = useRef([]);
   const layers = useRef([]), spare = useRef(null);
   const job = useRef(0), place = useRef(null), chain = useRef(Promise.resolve()), images = useRef(new Map()), ask = useRef(0);
   const t = TEXT[lang];
@@ -133,7 +142,7 @@ export default function Whatever() {
       const i = await im, c = canvas.current;
       if (id !== job.current || !i || !c) return;
       const k = OUT / LONG;
-      if (title) setPlaced({ ja: title.replace(/の?イラスト/g, ''), en: p.en });
+      if (title) { const h = { ja: title.replace(/の?イラスト/g, ''), en: p.en, x: (p.x * k) / c.width, y: (p.y * k) / c.height, w: (p.w * k) / c.width, h: (p.h * k) / c.height, z: p.order }; hits.current.push(h); setTag(h); }
       let draw = (g) => {
         g.save(); g.translate(p.x * k, p.y * k); g.rotate(p.rot); if (p.flip) g.scale(-1, 1);
         const [a, b] = p.cut ?? [0, 1]; // 体の一部だけを使うときは、絵の上下を切る
@@ -225,13 +234,20 @@ export default function Whatever() {
     const tiny = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
     tiny.imageSmoothingQuality = 'high'; tiny.drawImage(c, 0, 0, w, h);
     const px = tiny.getImageData(0, 0, w, h);
-    job.current++; chain.current = Promise.resolve(); layers.current = []; setNames([]); setPlaced(null);
+    job.current++; chain.current = Promise.resolve(); layers.current = []; setNames([]); setTag(null); hits.current = [];
     setThumbs([small(c), null]); setStep(0); setPhoto(false); setMode('work'); closeCamera();
     // 説明用に送るのは、長辺768pxまで縮めた写真だけ
     const id = job.current, s = 768 / LONG, mini = Object.assign(document.createElement('canvas'), { width: Math.round(w * s), height: Math.round(h * s) }), m = mini.getContext('2d');
     m.imageSmoothingQuality = 'high'; m.drawImage(c, 0, 0, mini.width, mini.height);
     const jpeg = await new Promise((ok) => mini.toBlob(ok, 'image/jpeg', 0.75));
-    if (id === job.current) engine().postMessage({ type: 'run', remote: REMOTE, job: id, buf: px.data.buffer, w, h, jpeg }, [px.data.buffer]);
+    if (id === job.current) engine().postMessage({ type: 'run', remote: REMOTE, job: id, buf: px.data.buffer, w, h, jpeg, lang }, [px.data.buffer]);
+  };
+  // 絵の中の位置(0〜1)と、画面の位置を行き来する。写真は全体表示、カメラは画面いっぱい
+  const frame = () => { const c = canvas.current, W = innerWidth, H = innerHeight, k = (whole ? Math.min : Math.max)(W / c.width, H / c.height); return { x: (W - c.width * k) / 2, y: (H - c.height * k) / 2, w: c.width * k, h: c.height * k }; };
+  // 完成した絵に触れると、その素材の題名を出す
+  const touch = (e) => {
+    const f = frame(), x = (e.clientX - f.x) / f.w, y = (e.clientY - f.y) / f.h, on = hits.current.filter((h) => Math.abs(x - h.x) < h.w / 2 && Math.abs(y - h.y) < h.h / 2);
+    setTag(on.sort((a, b) => b.z - a.z || a.w * a.h - b.w * b.h)[0] ?? null);
   };
   const cancel = () => { job.current++; worker.current?.terminate(); worker.current = null; setLoad(null); openCamera(facing); };
   // イラストと元の写真を、同じ名前の2枚組で保存する
@@ -254,7 +270,7 @@ export default function Whatever() {
     <main className={whole && mode !== 'live' ? 'whole' : ''}>
       <video ref={video} playsInline muted className={facing === 'user' ? 'mirror' : ''} hidden={mode !== 'live'} />
       <canvas ref={shot} hidden={mode !== 'work' && !(mode === 'done' && photo)} />
-      <canvas ref={canvas} hidden={mode === 'live' || (mode === 'done' && photo)} />
+      <canvas ref={canvas} onClick={mode === 'done' ? touch : undefined} hidden={mode === 'live' || (mode === 'done' && photo)} />
 
       <header inert={about}>
         <div>
@@ -274,7 +290,8 @@ export default function Whatever() {
           {many && <button className="round flip" aria-label={t.flip} onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}><Icon d={FLIP} /></button>}
         </> : mode === 'work' && <div className="round big"><Ring p={p ?? 0} />{now && <img src={now} alt="" />}</div>}
       </nav>
-      {mode === 'work' && <Typed key={job.current} names={names} placed={placed} lang={lang} ready={load != null ? `${t.prepare} ${Math.round(load * 100)}%` : ''} />}
+      {mode === 'work' && !tag && <Typed key={job.current} names={names} lang={lang} ready={load != null ? `${t.prepare} ${Math.round(load * 100)}%` : ''} />}
+      {tag && mode !== 'live' && !photo && <Tag tag={tag} frame={frame()} text={lang === 'ja' ? `${tag.ja}のイラスト` : `Illustration of ${tag.en || tag.ja}`} />}
       {mode === 'work' && thumbs && <img className="pip" src={thumbs[0]} alt="" />}
       {mode === 'done' && <button className="pip" inert={about} aria-label={photo ? t.showArt : t.showPhoto} onClick={() => setPhoto(!photo)}><img src={thumbs[photo ? 1 : 0]} alt="" /></button>}
       <p className="hidden" role="status">{p != null ? `${Math.round(p * 10) * 10}%` : ''}</p>
