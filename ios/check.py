@@ -16,4 +16,7 @@ for f in sorted(glob.glob(sys.argv[2] + '/[1-9].png')):
     if (s.width > s.height) != (r > 1): s = min((s.rotate(90, expand=True), s.rotate(270, expand=True)), key=look)
     d, left, low = look(s); seen += d < 25; out.append(f'{d:.0f}@{left},{low}')
 print(f"::notice title=small photo {sys.argv[3]}::{seen}/{len(out)} seen, {s.width}x{s.height}, difference {' '.join(out)}")
+# 画面の様子を、粗い色の並びで残す
+m = s.copy(); m.thumbnail((44, 44)); q = small.copy(); q.thumbnail((14, 14))
+print(f"::notice title=map {sys.argv[3]}::{m.width}x{m.height} {''.join('%x%x%x' % tuple(v >> 4 for v in p) for p in m.getdata())} {q.width}x{q.height} {''.join('%x%x%x' % tuple(v >> 4 for v in p) for p in q.getdata())}")
 if not out or seen < len(out): sys.exit('左下の小さな写真が出ていない')
