@@ -96,7 +96,7 @@ const areas0 = (r) => r.strict; // 同じ人の絵を並べない
 // 題名の性別と年代が、説明と食い違わないか
 const ok = (title, type) => { const F = /女|婆/.test(type), kid = /子$|赤/.test(type), old = /爺|婆/.test(type), f = /女|おばさん|婆|ばあ|母|メイド/.test(title), m = /男|おじさん|爺|じい|父/.test(title); return !(F && m && !f) && !(!F && f && !m) && !(!kid && /の子|少年|少女|子供|赤ちゃん|小学生/.test(title)) && !(!old && /爺|婆|じい|ばあ|老人|高齢/.test(title)); };
 const fits = (title, type) => { const f = /女|おばさん|婆/.test(title), old = /爺|婆/.test(title), kid = /子|少年|少女/.test(title), F = /女|婆/.test(type); return f === F && old === /爺|婆/.test(type) && kid === /子$/.test(type); };
-const LOW = new Set(['道路', '石畳', 'タイル', '芝生', '土', '砂', '水', '雪', '木の床', '砂利', '畳', 'カーペットの床', '歩道']); // 地面や床。上へは広がりにくくする
+const LOW = new Set(['道路', '石畳', 'タイル', '芝生', '土', '砂', '水', '雪', '木の床', '砂利', '畳', 'カーペットの床', '歩道', '横断歩道']); // 地面や床。上へは広がりにくくする
 const BABY = LIST.findIndex((t) => t.en === 'a person holding a baby or a pet');
 const BANDS = [[0, 0.17], [0.42, 0.67], [0.7, 0.95]];
 

@@ -4,6 +4,7 @@ const BOARD = ['木の看板のイラスト', [0.08, 0.16, 0.92, 0.48], 0.17];
 export const AREAS = {
   空: SKY, 夜空: ['星空のイラスト（背景素材）', [0, 0, 0.78, 1], 0.4],
   道路: ['道路のイラスト', [0.2, 0.83, 0.46, 0.99], 0.12], 石畳: ['石垣のイラスト（背景素材）', [0, 0, 1, 1], 0.17], タイル: ['ブロック塀のイラスト（パターン）', [0, 0.51, 1, 1], 0.1],
+  横断歩道: ['横断歩道のイラスト', [0.31, 0.753, 0.69, 0.937], 0.11],
   歩道: ['ブロック塀のイラスト（パターン）', [0, 0.51, 1, 1], 0.09], 縁石: WALL,
   レンガ: ['レンガのパターンのイラスト', [0, 0, 1, 1], 0.14], 壁: WALL, 木の壁: BOARD, 天井: WALL, 雪: WALL, 布: WALL,
   // 建物が密集した街。下地を敷いた上に、建物を奥から手前へ並べる(core.js の scatter)
@@ -22,6 +23,7 @@ const KEEP = { 水: 0.7, 芝生: 0.7, 森: 0.7, 空: 0.75 };
 const dark = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
 // 素材の色を、写真の面の色へ寄せる。明暗の模様は残し、色味は控えめにする
 export function tint(d, from, to, kind, night) {
+  if (kind === '横断歩道') return; // 白と灰色の縞は、そのまま使う
   const own = KEEP[kind];
   // 影の濃い地面をそのまま写すと真っ黒な穴に見えるので、昼の写真では明るさと色味を起こす
   if (!night && !own && dark(to) < 90) { const b = dark(to), y = 62 + b * 0.36; to = to.map((v) => y + (v - b) * 0.6); }
@@ -37,7 +39,7 @@ export function tint(d, from, to, kind, night) {
 export const SIDE = { floor: 0, top: 1, left: 2, right: 3, front: 4, far: 5 };
 // 素材を敷きつめた面を、遠近を付けて描く。t は色を寄せた1枚分の画素、v は消失点(画面の幅と高さに対する割合)
 export function plane(t, { size, side, v, kind }, W, H) {
-  const out = new Uint8ClampedArray(W * H * 4), L = Math.max(W, H), q = t.h / (size * L), f = L * 0.9, vx = v[1] * W, vy = v[0] * H, flat = side < 2, m = [0, 0, 0], N = t.w * t.h, turn = flat && /木の床/.test(kind);
+  const out = new Uint8ClampedArray(W * H * 4), L = Math.max(W, H), q = t.h / (size * L), f = L * 0.9, vx = v[1] * W, vy = v[0] * H, flat = side < 2, m = [0, 0, 0], N = t.w * t.h, turn = flat && /木の床|横断歩道/.test(kind);
   for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) m[c] += t.data[i * 4 + c] / N;
   const D = Math.max(L * 0.12, side === 0 ? H - vy : side === 1 ? vy : side === 2 ? Math.abs(vx) : Math.abs(W - vx)), fold = (a, n) => { a = ((a % (2 * n)) + 2 * n) % (2 * n); return a < n ? a : 2 * n - 1e-3 - a; };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
