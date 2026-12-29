@@ -1,0 +1,33 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		A1B2C3D4E5F6000000000020 /* engine in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000010 /* engine */; };
+		A1B2C3D4E5F6000000000010 /* engine */ = {isa = PBXFileReference; lastKnownFileType = folder; name = engine; path = "../public/engine"; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000021 /* models in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000011 /* models */; };
+		A1B2C3D4E5F6000000000011 /* models */ = {isa = PBXFileReference; lastKnownFileType = folder; name = models; path = "../public/models"; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000022 /* ort in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000012 /* ort */; };
+		A1B2C3D4E5F6000000000012 /* ort */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ort; path = "../public/ort"; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000023 /* Web in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000013 /* Web */; };
+		A1B2C3D4E5F6000000000013 /* Web */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Web; path = "Web"; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000001 /* Whatever.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Whatever.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1B2C3D4E5F6000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000003 /* Whatever */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Whatever; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000004 /* Products */ = {isa = PBXGroup; children = (A1B2C3D4E5F6000000000001, ); name = Products; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000005 = {isa = PBXGroup; children = (A1B2C3D4E5F6000000000003, A1B2C3D4E5F6000000000010, A1B2C3D4E5F6000000000011, A1B2C3D4E5F6000000000012, A1B2C3D4E5F6000000000013, A1B2C3D4E5F6000000000002, A1B2C3D4E5F6000000000004, ); sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000006 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1B2C3D4E5F6000000000007 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1B2C3D4E5F6000000000008 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A1B2C3D4E5F6000000000020, A1B2C3D4E5F6000000000021, A1B2C3D4E5F6000000000022, A1B2C3D4E5F6000000000023, ); runOnlyForDeploymentPostprocessing = 0; };
+		A1B2C3D4E5F6000000000009 /* Whatever */ = {isa = PBXNativeTarget; buildConfigurationList = A1B2C3D4E5F600000000000C; buildPhases = (A1B2C3D4E5F6000000000006, A1B2C3D4E5F6000000000007, A1B2C3D4E5F6000000000008, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A1B2C3D4E5F6000000000003, ); name = Whatever; packageProductDependencies = (); productName = Whatever; productReference = A1B2C3D4E5F6000000000001; productType = "com.apple.product-type.application"; };
+		A1B2C3D4E5F600000000000A /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = {A1B2C3D4E5F6000000000009 = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = A1B2C3D4E5F600000000000B; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, ja, Base, ); mainGroup = A1B2C3D4E5F6000000000005; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = A1B2C3D4E5F6000000000004; projectDirPath = ""; projectRoot = ""; targets = (A1B2C3D4E5F6000000000009, ); };
+		A1B2C3D4E5F6000000000030 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; ENABLE_TESTABILITY = YES; GCC_OPTIMIZATION_LEVEL = 0; ONLY_ACTIVE_ARCH = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf; }; name = Debug; };
+		A1B2C3D4E5F6000000000031 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; }; name = Release; };
+		A1B2C3D4E5F6000000000032 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Info.plist; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = "com.makobouzu.whatever"; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = 1; }; name = Debug; };
+		A1B2C3D4E5F6000000000033 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Info.plist; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = "com.makobouzu.whatever"; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = 1; }; name = Release; };
+		A1B2C3D4E5F600000000000B = {isa = XCConfigurationList; buildConfigurations = (A1B2C3D4E5F6000000000030, A1B2C3D4E5F6000000000031, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A1B2C3D4E5F600000000000C = {isa = XCConfigurationList; buildConfigurations = (A1B2C3D4E5F6000000000032, A1B2C3D4E5F6000000000033, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = A1B2C3D4E5F600000000000A /* Project object */;
+}

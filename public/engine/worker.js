@@ -10,7 +10,8 @@ ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (na
 const MODELS = { det: ['det8.onnx'], face: ['face.onnx'], enc: ['enc.onnx'], dec: ['dec2.onnx'], clip: ['clip4.onnx.0', 'clip4.onnx.1'] };
 const TOTAL = 93e6, CACHE = 'whatever-models-3';
 let ratio = 1, got = 0, lib = null, engine = null, ready = null, titles = null;
-const send = (m) => self.postMessage(m);
+// ふつうは別スレッドで動く。iPhone版では画面のないページの中で動くので、渡し先を engineOut で受け取る
+const post = (m, t) => (self.engineOut ? self.engineOut(m) : self.postMessage(m, t)), send = (m) => post(m);
 
 async function get(url) {
   const r = await fetch(url);
@@ -67,7 +68,7 @@ async function open(remote) {
   engine = new Engine(run, lib);
   titles = () => (lib.names ? null : get(`${base}/names.json${q}`).then((r) => r.json()).then(async (l) => { lib.names = new Names(l); lib.mark(faces(l, new Uint32Array(await bin('/engine/faces.bin')))); try { const t = await get('/engine/eye.txt').then((r) => r.text()); if (t.slice(0, t.indexOf('\n')) === `${l.length} ${seal(l)}`) lib.see(new Eye(t)); } catch {} }).catch(() => {}));
   const where = new Uint32Array(lib.n * 2); for (let i = 0; i < lib.n; i++) { where[i * 2] = R[i * 8 + 1]; where[i * 2 + 1] = R[i * 8 + 2]; }
-  self.postMessage({ type: 'library', base, built: meta.built, where }, [where.buffer]);
+  post({ type: 'library', base, built: meta.built, where }, [where.buffer]);
 }
 const load = (remote) => (ready ??= (async () => { await open(remote); for (const k of ['det', 'face', 'enc', 'dec', 'clip']) for (const f of MODELS[k]) await part(f); send({ type: 'ready' }); })().catch((e) => { ready = null; got = 0; throw e; }));
 

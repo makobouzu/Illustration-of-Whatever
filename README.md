@@ -62,6 +62,7 @@ AI_GATEWAY_API_KEY=<Vercelの AI Gateway で作った鍵>
 
 縮めた写真(長辺768px)と描いた絵を、サーバー経由でAI(Google Gemini)に見せる。写真はどこにも保存せず、学習に使わない設定で送る。それ以外の処理は端末の中で行う。AIに届かないときは、端末の中の判断だけで描く。
 
+- `public/engine/studio.js` 写真から絵ができるまでの流れと、絵の重ね方。画面(`app/Whatever.js`)からは切り離してある
 - `public/engine/core.js` 選び方の本体。`score` の重みで「見た目」と「意味」の割合を変える
 - `public/engine/classes.js` 80種類の物と、素材名の対応
 - `scripts/refine.mjs` 素材集の仕上げ。題名だけで決めた分類を絵で確かめ、左右の向きと文字の有無を書き足す。`npm run refine` でいつでもかけ直せる
@@ -73,6 +74,10 @@ AI_GATEWAY_API_KEY=<Vercelの AI Gateway で作った鍵>
 - `public/engine/tags.js` 札の一覧。素材には下ごしらえの時に、素材名とAI(CLIP)の両方で付ける。写真には撮影のたびに付ける
 - `public/engine/worker.js` モデルの読み込みと実行
 - `scripts/` 素材の収集と下ごしらえ
+
+## iPhone版
+
+`ios/` にある。動かし方は `ios/README.md`。絵を描く部分(`public/engine`)はWeb版と共通なので、ここを直すと両方に効く。
 
 ## 使用しているもの
 

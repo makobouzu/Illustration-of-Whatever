@@ -11,3 +11,7 @@ public/irasutoya
 # 鍵
 .env*
 .wrangler
+
+xcuserdata/
+*.xcuserstate
+ios/build/

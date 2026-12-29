@@ -1,0 +1,21 @@
+# iPhone版 / それのイラスト
+
+画面、カメラ、保存は SwiftUI。絵を描く部分は、Web版と同じ `public/engine` をアプリに入れて使う。
+
+## 動かす
+
+1. Xcode 16 以降で `ios/Whatever.xcodeproj` を開く
+2. 左の一覧で Whatever(青いアイコン)→ TARGETS の Whatever → Signing & Capabilities → Team に自分の Apple ID を選ぶ
+3. iPhoneをつなぎ、上の端末の欄で選んで ▶ を押す
+
+カメラを使うので、シミュレータでは撮れない。iOS 17 以降。
+
+## しくみ
+
+- `Whatever/ContentView.swift` 画面。`Parts.swift` 部品、`Words.swift` 英語と日本語の言葉
+- `Whatever/Camera.swift` 撮影。画面に見えていた範囲だけを切り出す
+- `Whatever/Studio.swift` 絵を描くページとの受け渡しと、AIへの問い合わせ
+- `Whatever/Files.swift` アプリの中のファイルと素材をページに渡す。素材は使った分だけ端末に残す
+- `Web/` 絵だけを描くページ。`public/engine/studio.js` を動かす
+
+App Store に出す前に、アプリからの呼び出しだけを受け付ける仕組み(App Attest)をサーバーに足す。
