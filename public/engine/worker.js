@@ -9,7 +9,7 @@ ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (na
 
 const MODELS = { det: ['det8.onnx'], face: ['face.onnx'], enc: ['enc.onnx'], dec: ['dec2.onnx'], clip: ['clip4.onnx.0', 'clip4.onnx.1'] };
 const TOTAL = 93e6, CACHE = 'whatever-models-3';
-let got = 0, lib = null, engine = null, ready = null, titles = null;
+let ratio = 1, got = 0, lib = null, engine = null, ready = null, titles = null;
 const send = (m) => self.postMessage(m);
 
 async function get(url) {
@@ -75,7 +75,7 @@ const load = (remote) => (ready ??= (async () => { await open(remote); for (cons
 async function choose(things, test) {
   if (!things.length || !lib.names) return null;
   try {
-    const got = engine.shortlist(things), at = got.map((g) => g.at), body = JSON.stringify({ things: things.map((t, k) => ({ name: t.names[0], look: t.look, facing: t.facing, pose: t.pose, notes: lib.eye ? at[k].map((i) => lib.eye.note(i)) : [], from: got[k].from, titles: at[k].map((i) => plain(lib.names.list[i])), hues: at[k].map((i) => engine.hue(i)) })) });
+    const got = engine.shortlist(things, ratio), at = got.map((g) => g.at), body = JSON.stringify({ things: things.map((t, k) => ({ name: t.names[0], look: t.look, facing: t.facing, pose: t.pose, notes: lib.eye ? at[k].map((i) => lib.eye.note(i)) : [], from: got[k].from, titles: at[k].map((i) => plain(lib.names.list[i])), hues: at[k].map((i) => engine.hue(i)) })) });
     const r = await fetch('/api/choose', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(test ? { 'X-Test': '1' } : {}) }, body, signal: AbortSignal.timeout(23000) }); if (!r.ok) return null;
     return (await r.json()).picks.map((p, k) => p && p.map((n) => at[k][n]));
   } catch { return null; }
@@ -107,6 +107,6 @@ self.onmessage = async ({ data: m }) => {
       send({ type: 'end', job: m.job });
     }
     if (m.type === 'load') await load(m.remote);
-    if (m.type === 'run') { const told = tell(m.jpeg, m.job, m.lang, m.test, m.remote); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send(e.type === 'piece' && e.piece.group ? { ...e, job: m.job, titles: e.piece.group.map((p) => lib.names.list[p.i]) } : e.type === 'piece' && lib.names && (e.piece.layer === 2 || !e.piece.clip) ? { ...e, job: m.job, title: lib.names.list[e.piece.i] } : { ...e, job: m.job }), { told, picks: told.then((d) => d?.picks) }); }
+    if (m.type === 'run') { ratio = m.w / m.h; const told = tell(m.jpeg, m.job, m.lang, m.test, m.remote); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send(e.type === 'piece' && e.piece.group ? { ...e, job: m.job, titles: e.piece.group.map((p) => lib.names.list[p.i]) } : e.type === 'piece' && lib.names && (e.piece.layer === 2 || !e.piece.clip) ? { ...e, job: m.job, title: lib.names.list[e.piece.i] } : { ...e, job: m.job }), { told, picks: told.then((d) => d?.picks) }); }
   } catch (e) { send({ type: 'error', job: m.job, message: String(e?.message ?? e) }); }
 };

@@ -67,7 +67,7 @@ export async function POST(req) {
     const num = (v, max) => Math.max(0, Math.min(max, Number(v) || 0)), one = (v) => words([v], 1)[0] ?? '';
     const things = (Array.isArray(out.things) ? out.things : []).slice(0, 24).map((t) => ({
       names: [one(t.n), one(t.t)].filter(Boolean), look: one(t.l), search: words(t.s, 5, 20), like: words(t.m, 2, 20), en: one(t.e), kind: KIND.includes(t.t) ? t.t : '',
-      box: (Array.isArray(t.b) ? t.b : []).slice(0, 4).map((v) => num(v, 1000)), depth: num(t.d, 10), facing: FACING[t.f] ?? 'none', pose: POSE[t.p] ?? '-',
+      box: (Array.isArray(t.b) ? t.b : []).slice(0, 4).map((v) => num(v, 1000)), depth: num(t.d, 10), facing: /後ろ姿|背中を向け|背を向け/.test(t.n) && !/後/.test(t.f) ? 'back' : FACING[t.f] ?? 'none', pose: POSE[t.p] ?? '-',
     })).filter((t) => t.names.length && t.box.length === 4 && t.box[2] - t.box[0] > 8 && t.box[3] - t.box[1] > 8);
     const at = (q) => [Math.max(-4000, Math.min(5000, Number(q[0]) || 0)), Math.max(-4000, Math.min(5000, Number(q[1]) || 0))];
     const areas = (Array.isArray(out.areas) ? out.areas : []).filter((a) => SURFACE.includes(a.kind) && Array.isArray(a.poly)).slice(0, 7).map((a) => ({

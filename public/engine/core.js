@@ -1065,7 +1065,7 @@ export class Engine {
     for (const i of top) {
       let f = this.fit(s, r, i);
       if (stretch) for (const k of [0.72, 0.85, 1.18, 1.4]) { const g = this.fit(s, r, i, null, k); if (g.v - Math.abs(Math.log(k)) * 0.12 > f.v) f = g; }
-      const score = sem[i] - (r.picks ? Math.max(0, r.picks.indexOf(i)) * 0.45 : 0) + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) + f.way * 0.3 + (lib.eye && r.say ? lib.eye.turn(i, aim(r.say.facing), lib.flag[i] & FLAG.letter) * 0.3 + (r.cls === 0 ? lib.eye.act(i, r.say.pose) * 0.25 : 0) : 0) - Math.min(4, lib.used[i]) * (r.cls === 0 && areas0(r) ? 0.8 : known ? 0.16 : 0.4);
+      const score = sem[i] - (r.picks ? Math.max(0, r.picks.indexOf(i)) * 0.45 : 0) + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) + f.way * 0.3 + (lib.eye && r.say ? lib.eye.turn(i, aim(r.say.facing), lib.flag[i] & FLAG.letter) * 0.3 + (r.cls === 0 ? lib.eye.act(i, r.say.pose) * 0.25 : 0) : 0) - (lib.eye && r.cls === 0 && r.box && r.box[3] < s.h * 0.96 && 'uh'.includes(lib.eye.range[i]) ? 0.6 : 0) - Math.min(4, lib.used[i]) * (r.cls === 0 && areas0(r) ? 0.8 : known ? 0.16 : 0.4);
       if (!win || score > win.score) win = { ...f, i, score, sem: sem[i] };
     }
     // 形の合う絵がないかたまりは、面と同じように、絵の一部を形どおりに切り抜いて使う
@@ -1089,23 +1089,25 @@ export class Engine {
 
   // 素材選びのAIに見せる候補。検索語ごとに題名の近い物を集め、対応表の素材と定型の人の絵は後ろに少しだけ足す。
   // from から後ろは「見立て」(形や役割が似た別の物)の候補
-  shortlist(things) {
+  shortlist(things, ratio = 1) {
     const lib = this.lib, list = lib.names.list, scenes = new Set([...Object.values(STAGES).map((g) => g.title), 'シャッター通り', '高層ビル']); this.table();
     const find = (w, live, n, type) => { const v = lib.names.match([w]); return hits(v).filter((i) => v[i] > (type ? 0.07 : 0.14) && !(lib.flag[i] & (FLAG.plain | FLAG.back)) && (live || !lib.folk[i]) && (!type || ((lib.folk[i] || /人|男|女|客|員/.test(list[i])) && !/人形|達|たち|家族|夫婦|カップル|集団|親子|キャラクター/.test(list[i]) && ok(plain(list[i]), type)))).sort((a, b) => v[b] - v[a]).slice(0, n); };
     const eye = lib.eye;
     return things.map((t) => {
-      const at = new Set(), type = t.names[t.names.length - 1], human = HUMAN.test(type), live = human || ALIVE.test(t.names.join()), want = aim(t.facing);
+      const at = new Set(), type = t.names[t.names.length - 1], human = HUMAN.test(type), live = human || ALIVE.test(type), want = aim(t.facing), b = t.box ?? [];
+      // 全身が写っている人には全身の絵を、胸から上だけなら上半身の絵を選ぶ。足元が画面の下で切れているかと、囲みの細長さで見分ける
+      const slim = b.length === 4 ? (b[2] - b[0]) / Math.max(1, (b[3] - b[1]) * ratio) : 0, whole = !human || !slim ? 0 : b[2] < 960 || slim > 1.9 ? 1 : slim < 1.3 && !/[座床し寝]/.test(t.pose ?? '') ? -1 : 0;
       // 背景ごと四角く描かれた絵は、四角い物にだけ使う
       const square = STRETCH.test(t.names.join()), harsh = HARSH.test(t.names.join() + t.look), fit = (i) => (square || (eye ? eye.range[i] !== 's' : lib.fill[i] < 0.9 || lib.aspect[i] < 0.75)) && (harsh || !HARSH.test(list[i])) && !scenes.has(plain(list[i])) && !/背景素材/.test(list[i]);
       // 向きと姿勢の合い具合。1人の人には、1人だけ描かれた絵を選ぶ
-      const extra = (i) => (eye ? eye.turn(i, want, lib.flag[i] & FLAG.letter) * (human ? 0.22 : 0.12) + (live ? eye.act(i, t.pose) * 0.2 : 0) + (human && eye.count[i] > 1 ? -0.5 : 0) : 0);
+      const extra = (i) => (eye ? eye.turn(i, want, lib.flag[i] & FLAG.letter) * (human ? 0.22 : 0.12) + (live ? eye.act(i, t.pose) * 0.2 : 0) + (human && eye.count[i] > 1 ? -0.5 : 0) + (whole && 'uh'.includes(eye.range[i]) ? (whole > 0 ? -0.5 : 0.1) : 0) : 0);
       const said = eye ? eye.find([t.names[0], ...(t.search ?? []), ...String(t.look ?? '').split(/[、,。\s]/)]) : null;
       if (!human) { const l = []; for (const w of [...new Set([t.kind, ...t.names])]) for (const k of KINDS[w] ?? []) for (const i of this.titles.get(k) ?? []) if (!l.includes(i)) l.push(i); l.slice(0, 16).map((i, k) => [i, extra(i) - k * 0.02]).sort((a, b) => b[1] - a[1]).slice(0, 10).forEach(([i]) => at.add(i)); }
       // 人は種類の名前(男性など)では探さない。動作や持ち物の言葉で探す
       const lists = [...new Set([t.names[0], ...(t.search ?? []), ...(human ? [] : [type])])].map((w) => { const l = find(w, live, eye ? 24 : 12, human ? type : null).filter((i) => fit(i) && (!eye || !human || eye.count[i] > 0)); return (eye ? l.map((i, k) => [i, extra(i) + Math.min(0.4, (said.get(i) ?? 0) * 0.12) - k * 0.03]).sort((a, b) => b[1] - a[1]).map(([i]) => i) : l).slice(0, 8); });
       // 題名にはなくても、絵の見た目が合う素材
       if (eye) {
-        const folk = (i) => lib.folk[i] && eye.count[i] === 1 && 'au'.includes(eye.range[i]) && ok(plain(list[i]), type) && !/キャラクター|人形|棒人間|シルエット/.test(list[i]) && (/女|婆/.test(type) ? /女|婆|ばあ|おばさん|母|ワンピース|スカート|ボブ|ロング|ポニー/ : /男|爺|じい|おじ|父|短髪|スーツ|ひげ|髭/).test(list[i] + eye.look[i]);
+        const folk = (i) => lib.folk[i] && eye.count[i] === 1 && (whole > 0 ? 'a' : 'au').includes(eye.range[i]) && ok(plain(list[i]), type) && !/キャラクター|人形|棒人間|シルエット/.test(list[i]) && (/女|婆/.test(type) ? /女|婆|ばあ|おばさん|母|ワンピース|スカート|ボブ|ロング|ポニー/ : /男|爺|じい|おじ|父|短髪|スーツ|ひげ|髭/).test(list[i] + eye.look[i]);
         const pool = [...said].filter(([i, v]) => v > (human ? 0.5 : 0.7) && !(lib.flag[i] & (FLAG.plain | FLAG.back)) && fit(i) && (human ? folk(i) : live || !lib.folk[i])).map(([i, v]) => [i, v * 0.35 + extra(i) * 1.6]).sort((a, b) => b[1] - a[1]).slice(0, human ? 10 : 5).map(([i]) => i);
         lists.splice(1, 0, pool);
         // 裏側が見えている物は、後ろから描かれた数少ない素材を必ず候補に入れる
@@ -1129,7 +1131,7 @@ export class Engine {
   named(r) {
     const lib = this.lib, h = r.hint; if (!h) return r.cls > 0 ? topk(lib.like(r.cls), 60).filter((i) => !lib.folk[i] || (r.cls > 13 && r.cls < 24)) : [];
     this.table();
-    const live = ALIVE.test(r.say.names.join()), harsh = HARSH.test(r.say.names.join()), v = h.map((x, i) => (lib.flag[i] & (FLAG.plain | FLAG.group | FLAG.back) || (lib.folk[i] && !live) || (x && !harsh && HARSH.test(lib.names.list[i])) ? 0 : x));
+    const live = ALIVE.test(r.say.names[r.say.names.length - 1]), harsh = HARSH.test(r.say.names.join()), v = h.map((x, i) => (lib.flag[i] & (FLAG.plain | FLAG.group | FLAG.back) || (lib.folk[i] && !live) || (x && !harsh && HARSH.test(lib.names.list[i])) ? 0 : x));
     const names = [...r.say.names, r.say.kind].filter(Boolean), kind = KINDS[r.say.kind] ?? names.map((n) => KINDS[n]).find(Boolean);
     const at = hits(v).sort((a, b) => v[b] - v[a]).slice(0, 24), m = Math.max(...at.map((i) => v[i])), near = m >= (kind ? 0.6 : 0.42) ? at.filter((i) => v[i] > m * 0.75) : [];
     return kind ? [...new Set([...kind.flatMap((t) => this.titles.get(t) ?? []), ...near])] : near;
