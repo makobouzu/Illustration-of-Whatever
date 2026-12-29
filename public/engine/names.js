@@ -2,6 +2,15 @@
 const clean = (s) => String(s).normalize('NFKC').replace(/のイラスト|イラスト|「|」|『|』|[\s・、。,.!?ー〜~]/g, '').replace(/お(?=爺さん|婆さん|父さん|母さん)/g, '').replace(/おじいさん|高齢者|老人/g, '爺さん').replace(/おばあさん/g, '婆さん').replace(/スマートフォン/g, 'スマホ').replace(/[ァ-ヶ]/g, (c) => c).toLowerCase();
 const grams = (s) => { const o = new Map(), add = (g, w) => o.set(g, Math.max(o.get(g) ?? 0, w)); for (let i = 0; i < s.length; i++) { if (/[一-龥]/.test(s[i])) add(s[i], 0.5); if (i + 1 < s.length) add(s.slice(i, i + 2), 1); if (i + 2 < s.length) add(s.slice(i, i + 3), 1.2); } return o; };
 
+// 題名からは分からないが、絵の中に顔が描かれている素材(「引き戸のイラスト」など)に印を付ける。faces.bin は、その題名の一覧
+export function faces(list, bin) {
+  const has = new Set(bin), out = new Uint8Array(list.length);
+  list.forEach((t, i) => { let h = 2166136261; for (let k = 0; k < t.length; k++) h = Math.imul(h ^ t.charCodeAt(k), 16777619); if (has.has(h >>> 0)) out[i] = 1; });
+  return out;
+}
+// 生き物や、顔があってもおかしくない物の名前
+export const ALIVE = /人|男|女|子供|子ども|少年|少女|赤ちゃん|爺|じい|婆|ばあ|おじ|おば|者|員|生徒|先生|選手|家族|親|猫|犬|鳥|魚|虫|動物|熊|クマ|パンダ|ぬいぐるみ|キャラ|像|雛|お面|サンタ|雪だるま|顔|ポスター|写真|看板|絵画/;
+
 export class Names {
   constructor(list) {
     this.n = list.length; this.at = new Map(); this.len = new Float32Array(this.n);

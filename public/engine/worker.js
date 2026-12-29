@@ -1,6 +1,6 @@
 import * as ort from '/ort/ort.wasm.min.mjs';
 import { Engine, Library } from './core.js';
-import { Names } from './names.js';
+import { Names, faces } from './names.js';
 
 ort.env.wasm.wasmPaths = '/ort/';
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
@@ -63,7 +63,7 @@ async function open(remote) {
   const R = new Uint32Array(rec);
   lib = new Library({ rec: R, emb: new Int8Array(emb), thumb: new Uint16Array(thumb), proj: new Float32Array(proj), tag: tag && new Uint32Array(tag), note: note && new Int8Array(note), front: f(front), tagEmb: f(tags), conceptEmb: f(con), classEmb: f(cls), photoMean: Float32Array.from(pm) });
   engine = new Engine(run, lib);
-  titles = () => (lib.names ? null : get(`${base}/names.json${q}`).then((r) => r.json()).then((l) => { lib.names = new Names(l); }).catch(() => {}));
+  titles = () => (lib.names ? null : get(`${base}/names.json${q}`).then((r) => r.json()).then(async (l) => { lib.names = new Names(l); lib.mark(faces(l, new Uint32Array(await bin('/engine/faces.bin')))); }).catch(() => {}));
   const where = new Uint32Array(lib.n * 2); for (let i = 0; i < lib.n; i++) { where[i * 2] = R[i * 8 + 1]; where[i * 2 + 1] = R[i * 8 + 2]; }
   self.postMessage({ type: 'library', base, built: meta.built, where }, [where.buffer]);
 }
@@ -72,7 +72,8 @@ const load = (remote) => (ready ??= (async () => { await open(remote); for (cons
 // 縮めた写真をサーバーのAIに見せ、写っている物の説明を受け取る。届かなければ、端末の中の判断だけで描く
 async function tell(jpeg) {
   if (!jpeg) return null;
-  try { const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg, signal: AbortSignal.timeout(9000) }); if (!r.ok) return null; const d = await r.json(); await titles?.(); return d; } catch { return null; }
+  const list = titles?.();
+  try { const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg, signal: AbortSignal.timeout(9000) }); if (!r.ok) return null; const d = await r.json(); await list; return d; } catch { await list; return null; }
 }
 
 self.onmessage = async ({ data: m }) => {
