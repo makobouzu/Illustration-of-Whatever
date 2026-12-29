@@ -177,7 +177,15 @@ final class Studio: NSObject {
         request.setValue(site.absoluteString, forHTTPHeaderField: "Origin")
         calls[id] = Task {
             do {
-                let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                var request = request
+                if let pass = await Pass.shared.text() { request.setValue(pass, forHTTPHeaderField: "X-App-Pass") }
+                var (bytes, response) = try await URLSession.shared.bytes(for: request)
+                // 通行証が切れていたら、取り直して一度だけやり直す
+                if (response as? HTTPURLResponse)?.statusCode == 401 {
+                    await Pass.shared.drop()
+                    request.setValue(await Pass.shared.text(), forHTTPHeaderField: "X-App-Pass")
+                    (bytes, response) = try await URLSession.shared.bytes(for: request)
+                }
                 run("app.head(\(id), \((response as? HTTPURLResponse)?.statusCode ?? 502))")
                 for try await line in bytes.lines { run("app.data(\(id), '\(Data((line + "\n").utf8).base64EncodedString())')") }
                 run("app.done(\(id))")

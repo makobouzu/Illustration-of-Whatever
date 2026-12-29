@@ -49,7 +49,11 @@ struct ContentView: View {
             }
             if let path = ProcessInfo.processInfo.environment["TRY_PHOTO"], let image = UIImage(contentsOfFile: path) { studio.shoot(image, lang: lang); return }
             #endif
-            if agreed { await camera.start() }
+            if agreed {
+                // 初回は数秒かかるので、撮る前に通行証を取っておく
+                Task { await Pass.shared.text(wait: .seconds(30)) }
+                await camera.start()
+            }
         }
         .onChange(of: phase) { _, now in
             guard agreed, studio.mode == .live else { return }

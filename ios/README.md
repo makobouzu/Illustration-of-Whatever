@@ -19,4 +19,4 @@
 - `Whatever/Files.swift` アプリの中のファイルと素材をページに渡す。素材は使った分だけ端末に残す
 - `Web/` 絵だけを描くページ。`public/engine/studio.js` を動かす
 
-App Store に出す前に、アプリからの呼び出しだけを受け付ける仕組み(App Attest)をサーバーに足す。
+アプリからの呼び出しは、App Attest で本物のアプリだと確かめる(`Whatever/Pass.swift` と `lib/attest.js`)。Web版は同じ窓口を回数制限つきで使う。Vercel に `APP_ONLY=1` を入れると、Web版からの利用を止められる。
