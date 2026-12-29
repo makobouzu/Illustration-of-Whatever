@@ -61,19 +61,21 @@ struct ContentView: View {
             VStack {
                 HStack(spacing: 8) {
                     if studio.mode != .live {
-                        Round(icon: "xmark", label: studio.mode == .work ? words.stop : words.back) { back() }
-                        if studio.mode == .done { Round(icon: "square.and.arrow.down", label: words.save) { save() }.disabled(saving) }
+                        Round(icon: .shut, label: studio.mode == .work ? words.stop : words.back) { back() }
+                        if studio.mode == .done { Round(icon: .save, label: words.save) { save() }.disabled(saving) }
                     }
                     Spacer()
-                    Round(icon: "info", label: words.about) { about = true }
+                    Round(icon: .info, label: words.about) { about = true }
                 }
                 Spacer()
                 ZStack {
                     if studio.mode == .live {
                         Shutter(progress: studio.loading, enabled: camera.on, label: words.shoot) { shoot(size) }
-                        Round(icon: "arrow.triangle.2.circlepath", label: words.flip) { Task { await camera.flip() } }.offset(x: 112).disabled(!camera.on)
+                        Round(icon: .flip, label: words.flip) { Task { await camera.flip() } }.offset(x: 112).disabled(!camera.on)
                     } else if studio.mode == .work {
-                        Ring(progress: studio.loading ?? studio.step).frame(width: 64, height: 64).background(.white, in: Circle())
+                        Ring(progress: studio.loading ?? studio.step).frame(width: 64, height: 64)
+                            .overlay { if let now = studio.now { Image(uiImage: now).resizable().scaledToFit().frame(width: 40, height: 40).accessibilityHidden(true) } }
+                            .background(.white, in: Circle())
                     }
                 }
                 .frame(height: 80)
@@ -81,20 +83,20 @@ struct ContentView: View {
             .padding(.horizontal, 16)
             .padding(.top, safe.top + 8)
             .padding(.bottom, max(24, safe.bottom + 8))
-            if studio.mode != .live { pip(size).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.leading, 16).padding(.bottom, max(24, safe.bottom + 8)) }
+            .overlay(alignment: .bottomLeading) { if studio.mode != .live { pip(size).padding(.leading, 16).padding(.bottom, max(24, safe.bottom + 8)) } }
         }
     }
 
     @ViewBuilder private func pip(_ size: CGSize) -> some View {
         let image = studio.mode == .done && studio.photo ? studio.thumbs.art : studio.thumbs.photo
         if let image {
-            // 白い枠は写真のすぐ外側に付け、その全体を決めた大きさに収める(先に大きさを決めると、枠だけが伸びる)
-            Button { studio.turn(!studio.photo) } label: {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 5)).padding(3).background(.white, in: RoundedRectangle(cornerRadius: 8))
-                    .frame(maxWidth: size.width * 0.24, maxHeight: size.height * 0.32, alignment: .bottomLeading)
+            // 描いている間は見せるだけ、できあがったら押して切り替えられる(Web版と同じ)
+            if studio.mode == .done {
+                Button { studio.turn(!studio.photo) } label: { Small(image: image, room: size) }
+                    .buttonStyle(Press()).accessibilityLabel(studio.photo ? words.showArt : words.showPhoto)
+            } else {
+                Small(image: image, room: size).accessibilityHidden(true)
             }
-            .buttonStyle(.plain).disabled(studio.mode != .done).accessibilityLabel(studio.photo ? words.showArt : words.showPhoto)
         }
     }
 

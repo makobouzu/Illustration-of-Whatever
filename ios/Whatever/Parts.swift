@@ -1,11 +1,46 @@
 import SwiftUI
 
+// ボタンの絵。Web版(app/Whatever.js)と同じ線を、24×24の枠に描く
+enum Mark { case shut, save, info, flip }
+
+struct Sign: Shape {
+    let mark: Mark
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        func line(_ points: [(CGFloat, CGFloat)]) { p.addLines(points.map { CGPoint(x: $0.0, y: $0.1) }) }
+        func turn(_ from: Double, _ to: Double) {
+            let c = CGPoint(x: 12, y: 12), r: CGFloat = 7.4, a = Angle.degrees(from)
+            p.move(to: CGPoint(x: c.x + r * CGFloat(cos(a.radians)), y: c.y + r * CGFloat(sin(a.radians))))
+            p.addArc(center: c, radius: r, startAngle: a, endAngle: .degrees(to), clockwise: false)
+        }
+        switch mark {
+        case .shut: line([(7, 7), (17, 17)]); line([(17, 7), (7, 17)])
+        case .save: line([(12, 4), (12, 15)]); line([(7.5, 10.5), (12, 15), (16.5, 10.5)]); line([(5, 19.5), (19, 19.5)])
+        case .info: line([(12, 10.5), (12, 17.5)]); line([(12, 6.5), (12, 6.51)])
+        case .flip: turn(196, 328); turn(16, 148); line([(19.2, 3.8), (19.2, 8.4), (14.6, 8.4)]); line([(4.8, 20.2), (4.8, 15.6), (9.4, 15.6)])
+        }
+        return p.applying(CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24))
+    }
+}
+
+// 左下の小さな写真。大きさは、画面の幅の24%か高さの32%に収まる方。白い枠はその外側に付ける
+struct Small: View {
+    let image: UIImage
+    let room: CGSize
+    var body: some View {
+        let ratio = max(0.1, image.size.width / max(1, image.size.height)), width = max(24, min(room.width * 0.24, room.height * 0.32 * ratio))
+        Image(uiImage: image).resizable().frame(width: width, height: width / ratio)
+            .clipShape(RoundedRectangle(cornerRadius: 5)).padding(3).background(Color.white, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
 struct Round: View {
-    let icon, label: String
+    let icon: Mark
+    let label: String
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48).background(.white, in: Circle()).contentShape(Circle())
+            Sign(mark: icon).stroke(Color.ink, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)).frame(width: 24, height: 24).frame(width: 48, height: 48).background(.white, in: Circle()).contentShape(Circle())
         }
         .buttonStyle(Press()).accessibilityLabel(label)
     }
@@ -174,7 +209,7 @@ struct About: View {
                 HStack {
                     Text(words.title).font(.system(size: 20, weight: .bold))
                     Spacer()
-                    Round(icon: "xmark", label: words.close) { dismiss() }
+                    Round(icon: .shut, label: words.close) { dismiss() }
                 }
                 Languages(lang: $lang)
                 Text(words.concept).lineSpacing(6)

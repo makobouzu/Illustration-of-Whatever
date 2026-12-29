@@ -19,6 +19,8 @@ final class Studio: NSObject {
     private(set) var names: [Found] = []
     private(set) var tag: Tag?
     private(set) var checking = false
+    // いま描いている素材。下の輪の中に出す
+    private(set) var now: UIImage?
     private(set) var thumbs: (photo: UIImage?, art: UIImage?) = (nil, nil)
     private(set) var photo = false
 
@@ -45,6 +47,10 @@ final class Studio: NSObject {
         web.scrollView.isScrollEnabled = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.isAccessibilityElement = false
+        // iOS 26 からの、画面の上端をぼかす見た目を止める
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) { web.scrollView.topEdgeEffect.isHidden = true; web.scrollView.bottomEdgeEffect.isHidden = true }
+        #endif
         #if DEBUG
         web.isInspectable = true
         #endif
@@ -77,7 +83,7 @@ final class Studio: NSObject {
     func again() { reload(); begin() }
 
     private func begin() {
-        trouble = nil; step = 0; names = []; tag = nil; checking = false; photo = false; touched = false
+        trouble = nil; step = 0; names = []; tag = nil; now = nil; checking = false; photo = false; touched = false
         mode = .work
         waiting = true
         send()
@@ -93,7 +99,7 @@ final class Studio: NSObject {
     // カメラに戻る。描いている途中なら、やめる
     func leave() {
         let busy = mode == .work
-        mode = .live; trouble = nil; tag = nil; names = []; checking = false; waiting = false; loading = nil
+        mode = .live; trouble = nil; tag = nil; now = nil; names = []; checking = false; waiting = false; loading = nil
         if busy { reload() }
     }
 
@@ -118,13 +124,14 @@ final class Studio: NSObject {
         case "load": loading = value as? Double
         case "step": step = value as? Double ?? step
         case "names": names = (value as? [[String: Any]] ?? []).compactMap { d in (d["ja"] as? String).map { Found(ja: $0, en: d["en"] as? String ?? $0) } }
+        case "now": if mode == .work { now = Self.image(value) }
         case "checking": checking = value as? Bool ?? false
         case "tag": if mode == .work { tag = Self.tag(value) }
         case "touch": if mode == .done { tag = Self.tag(value) }
         case "done":
             guard mode == .work, trouble == nil else { return }
             thumbs.art = Self.image(value)
-            mode = .done; checking = false; names = []; photo = false
+            mode = .done; now = nil; checking = false; names = []; photo = false
             run("app.show(false)")
             let last = tag
             Task { try? await Task.sleep(for: .seconds(1.5)); if !touched, tag == last { tag = nil } }

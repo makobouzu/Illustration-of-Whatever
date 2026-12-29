@@ -35,7 +35,13 @@ const start = () => {
 
 try {
   const { studio } = await import('/engine/studio.js');
-  const s = studio({ canvas: art, shot, start, on: (type, v) => { if (type === 'start') show(false); if (type === 'now') return; tell(type, v); } });
+  const s = studio({ canvas: art, shot, start, on: (type, v) => { if (type === 'start') show(false); if (type === 'now') return draw(v); tell(type, v); } });
+  // いま描いている素材を、小さくして Swift に渡す。間に合わなかった分は飛ばす
+  let last = 0; const small = document.createElement('canvas');
+  const draw = async (src) => {
+    const n = ++last; if (!src) return tell('now');
+    try { const im = new Image(); im.src = src; await im.decode(); if (n !== last) return; const k = 120 / Math.max(im.naturalWidth, im.naturalHeight); small.width = Math.max(1, Math.round(im.naturalWidth * k)); small.height = Math.max(1, Math.round(im.naturalHeight * k)); small.getContext('2d').drawImage(im, 0, 0, small.width, small.height); tell('now', small.toDataURL('image/png')); } catch {}
+  };
   const show = (photo) => { shot.hidden = !photo && done; art.hidden = photo; };
   let done = false;
   const jpeg = (c, type, q) => new Promise((ok) => c.toBlob(async (b) => ok(pack(await b.arrayBuffer())), type, q));

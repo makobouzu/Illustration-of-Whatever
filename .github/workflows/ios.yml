@@ -35,6 +35,9 @@ jobs:
           SIMCTL_CHILD_TRY_PHOTO="$RUNNER_TEMP/photo.jpg" xcrun simctl launch "$D" com.makobouzu.illustration-of-whatever -lang ja -agreedAI YES
           for i in 1 2 3 4 5 6 7; do sleep 20; xcrun simctl io "$D" screenshot shots/$i.png; done
           xcrun simctl spawn "$D" log show --last 4m --style compact --predicate 'process == "Whatever"' 2>/dev/null | grep -iE "error|fault|crash" | tail -40 > shots/log.txt || true
+          # 左下の小さな写真が、描いている間もできた後も見えているかを、元の写真と比べて確かめる
+          python3 -m pip install -q --break-system-packages pillow 2>/dev/null || python3 -m pip install -q pillow
+          python3 ios/check.py "$RUNNER_TEMP/photo.jpg" shots
           ls -la ~/Library/Logs/DiagnosticReports 2>/dev/null | tail -3
       - uses: actions/upload-artifact@v4
         if: always()
