@@ -3,6 +3,8 @@
 
 import { WORN } from './classes.js';
 import { ALIVE } from './names.js';
+import { KINDS, HUMAN, MANY, BACKS, CROWD, plain } from './kinds.js';
+import { AREAS, WEAR, STRETCH } from './areas.js';
 import { LIST, GROUPS, WEIGHT, HINT } from './tags.js';
 
 export const G = 256; // 領域と見比べに使う格子の長辺
@@ -266,7 +268,7 @@ export class Engine {
     for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
       const i = (y * gw + x) * 4; rgb2lab(small[i], small[i + 1], small[i + 2], lab, (y * G + x) * 3);
     }
-    const scene = { data, w, h, gw, gh, lab, L }; this.gh = gh;
+    const scene = { data, w, h, gw, gh, lab, L, rgb: small }; this.gh = gh;
     this.lib.used.fill(0);
     // いまの絵と元の光景のズレ。最初は白い紙
     const cur = new Float32Array(G * G * 3);
@@ -277,7 +279,10 @@ export class Engine {
     // 1. 何が写っているかを探す
     on({ type: 'scan', done: 0, total: 1 });
     const det = await this.detect(scene);
-    const { objects, parts, surfaces, told } = await this.regions(scene, det, on, opt.told);
+    const { objects, parts, surfaces, told, areas } = await this.regions(scene, det, on, opt.told);
+
+    // 面は、物を選び始める前に先に見せる
+    if (areas) for (const a of areas) { const p = this.texture(scene, a); if (p) { p.layer = 0; placed.push(p); on({ type: 'piece', piece: this.out(p, scene) }); } }
 
     // 2. 全体の雰囲気に近い背景を1枚敷く。なければ大きな絵で面を埋める
     const all = [...objects, ...parts], whole = { full: true, x0: 0, y0: 0, x1: gw - 1, y1: gh - 1 };
@@ -288,15 +293,15 @@ export class Engine {
       on({ type: 'progress', done: Math.min(i + 8, list.length), total: list.length });
     }
     // 説明の言葉から、題名の近い素材を引く
-    if (told && this.lib.names) for (const o of objects) if (o.say) o.hint = this.lib.names.match(o.say.names);
-    const bg = this.backdrop(scene, embs[0], told?.background?.length && this.lib.names ? this.lib.names.match(told.background) : null);
+    if (told && this.lib.names) for (const o of objects) { o.strict = !!areas; if (o.say) { o.hint = this.lib.names.match(o.say.names); o.head = this.lib.names.match(o.say.names.slice(-1)); } }
+    const bg = areas ? null : this.backdrop(scene, embs[0], told?.background?.length && this.lib.names ? this.lib.names.match(told.background) : null);
     // ふだんは、背景素材を1枚敷いてすっきり見せる。場面に合う背景がなければ、面で埋めて色を合わせる
     if (fine < 0) fine = bg && this.lib.flag[bg.i] & FLAG.back ? 0 : 1;
     if (bg) put(bg, 0);
-    else { const used = new Uint8Array(this.lib.n); for (const p of this.ground(scene, 2, 2.2, 0.5, used)) put(p, 0); for (const p of this.ground(scene, 1.4, 3, 0, used)) put(p, 1); }
+    else if (!areas) { const used = new Uint8Array(this.lib.n); for (const p of this.ground(scene, 2, 2.2, 0.5, used)) put(p, 0); for (const p of this.ground(scene, 1.4, 3, 0, used)) put(p, 1); }
 
     // 壁や床などの面は、その形に切り抜いたイラストの一部で埋める
-    for (const r of this.fields(scene, surfaces, objects, fine, !!bg)) { const p = this.cover(scene, r); if (p) put(p, 1); }
+    if (!areas) for (const r of this.fields(scene, surfaces, objects, fine, !!bg)) { const p = this.cover(scene, r); if (p) put(p, 1); }
 
     // 3. 大きいものから順に、1つの物を1枚の絵に置き換える
     all.forEach((r, i) => { r.e = embs[i + 1]; });
@@ -328,22 +333,31 @@ export class Engine {
     // 名前の分からない物は奥、人や椅子など分かった物は手前に置く。顔の上に別の絵が重ならないように
     const vague = (r) => (r.cls === undefined && !r.hint ? 0 : 1);
     all.sort((a, b) => vague(a) - vague(b) || b.area - a.area);
+    // 説明があるときは、足元が下にある物ほど手前に置く。大きな物の中に収まっている物(建物の看板など)は、その手前にする
+    if (areas) {
+      const h = scene.gh, z = new Map(all.map((o) => [o, o.y1 > h - 3 ? h + o.area / (gw * gh) : o.y1])), box = (o) => (o.x1 - o.x0 + 1) * (o.y1 - o.y0 + 1);
+      for (let t = 0; t < 3; t++) for (const a of all) for (const b of all) { if (a === b || box(a) > box(b) * 0.6) continue; const x = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1, y = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1; if (x > 0 && y > 0 && x * y > box(a) * 0.75 && !(b.cls === 0 || (b.cls > 0 && b.cls < 9)) && z.get(a) <= z.get(b)) z.set(a, z.get(b) + 0.01); }
+      all.sort((a, b) => z.get(a) - z.get(b));
+    }
     // 人は、一緒に写っている物ごと描かれた絵を優先して先に決める。手に持った物は、その絵に任せて重ねない
     const pick = new Map(), folks = [];
-    for (const r of [...all].sort((a, b) => (a.cls === 0 ? 0 : 1) - (b.cls === 0 ? 0 : 1))) {
+    for (const r of [...all].sort((a, b) => (a.cls === 0 ? 0 : 1) - (b.cls === 0 ? 0 : 1) || (areas ? b.area - a.area : 0))) {
       const p = this.choose(scene, r); if (!p) continue;
       if (r.cls > 0 && this.held(p, r, folks, gh)) continue;
       if (r.cls === 0 && !r.part) folks.push([p, r]);
       this.lib.used[p.i]++; pick.set(r, p);
+      // 決まった物から順に見せる。重なりの順番は order で伝える
+      if (areas) { p.layer = 2; p.order = all.indexOf(r) + 1; on({ type: 'piece', piece: this.out(p, scene) }); }
     }
-    for (const r of all) { const p = pick.get(r); if (!p) continue; this.lib.used[p.i]--; put(p, 2); }
+    if (areas) { for (const r of all) if (pick.has(r)) placed.push(pick.get(r)); }
+    else for (const r of all) { const p = pick.get(r); if (!p) continue; this.lib.used[p.i]--; put(p, 2); }
     on({ type: 'done', count: placed.length });
     return placed.map((p) => this.out(p, scene));
   }
 
   out(p, s) {
     const k = s.L / G;
-    return { i: p.i, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k, rot: p.rot, flip: p.flip, layer: p.layer, named: !!p.named, area: p.area || 0, cls: p.cls, tags: p.tags, part: p.part, cut: p.cut ?? null, clip: p.clip ? { bits: p.clip, w: s.gw, h: s.gh } : null };
+    return { i: p.i, x: p.x * k, y: p.y * k, w: p.w * k, h: p.h * k, rot: p.rot, flip: p.flip, layer: p.layer, order: p.order ?? 0, named: !!p.named, area: p.area || 0, cls: p.cls, tags: p.tags, part: p.part, cut: p.cut ?? null, fill: p.fill ?? null, clip: p.clip ? { bits: p.clip, w: s.gw, h: s.gh } : null };
   }
 
   // 写真の側の3段の代表色
@@ -371,7 +385,8 @@ export class Engine {
     o.cut = null; if (!this.faces) return;
     const at = (t) => LIST.findIndex((x) => x.en === t), P = (t) => o.tags[at(t)], put = (t, v) => { const g = LIST[at(t)].g; LIST.forEach((x, k) => { if (x.g === g) o.tags[k] *= 1 - v; }); o.tags[at(t)] += v; };
     const w = o.x1 - o.x0 + 1, h = o.y1 - o.y0 + 1, top = o.y0 < 3, foot = o.y1 > gh - 4, side = o.x0 < 3 || o.x1 > gw - 4;
-    const face = this.faces.filter((f) => f.x > o.x0 - 2 && f.x < o.x1 + 2 && f.y > o.y0 - 2 && f.y < o.y1 + 2 && f.w < w * 1.2).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    const face = o.say?.facing === 'back' ? undefined : this.faces.filter((f) => bit(o.bits, Math.round(f.y) * G + Math.round(f.x)) && f.x > o.x0 - 2 && f.x < o.x1 + 2 && f.y > o.y0 - 2 && f.y < o.y1 + 2 && f.w < w * 1.2).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    if (o.say?.facing === 'back' && !face) { put('the back of a person seen from behind', 0.9); if (!top) return; }
     o.face = !!face; o.look = face && Math.abs(face.side) > 0.18 ? Math.sign(face.side) : 0;
     if (face) {
       o.chin = [face.x, face.y + face.h / 2, face.h];
@@ -466,6 +481,29 @@ export class Engine {
     }
     // 説明に出てこず、自信もない大きな検出は、見間違いとして捨てる
     if (told?.things.length > 1 && told.things.length < 14) for (const o of objects.filter((o) => !o.say && o.cls !== 0 && o.p < 0.6 && o.area > total * 0.03)) objects.splice(objects.indexOf(o), 1);
+    // 説明があるときは、名前の分かった物だけを描き、残りは空・道・壁などの面として塗り分ける
+    if (told?.areas?.length) {
+      for (const f of more) { let n = 0; const same = objects.some((o) => { n = 0; for (let i = 0; i < WORDS; i++) n += pop(f.bits[i] & o.bits[i]); return n > 0.7 * Math.min(f.area, o.area) && n > 0.4 * Math.max(f.area, o.area) && !(o.say && f.area < o.area * 0.7); }); if (!same) objects.push(f); }
+      const folk = objects.filter((o) => o.cls === 0), inner = (a, b) => { let n = 0; for (let y = Math.max(a.y0, b.y0); y <= Math.min(a.y1, b.y1); y++) for (let x = Math.max(a.x0, b.x0); x <= Math.min(a.x1, b.x1); x++) n += bit(a.bits, y * G + x); return n / a.area; };
+      const keep = objects.filter((o) => {
+        if (o.say && MANY.test(o.say.names.join())) { if (o.cls !== 0) return false; o.say = null; }
+        if (o.cls === undefined && HUMAN.test(o.say.names[o.say.names.length - 1])) o.cls = 0;
+        if (o.cls === 0) return true;
+        if (!o.say) return o.p >= 0.6 && !(o.cls > 23 && o.cls < 29) && !folk.some((q) => inner(o, q) > 0.7) && !more.some((f) => f.area > o.area && inner(o, f) > 0.8);
+        return !(WEAR.test(o.say.names[o.say.names.length - 1]) && folk.some((q) => q.area > o.area && inner(o, q) > 0.6));
+      });
+      on({ type: 'scan', done: 1, total: 2 });
+      const pts = told.areas.flatMap((a, k) => (AREAS[a.kind] ? a.points.slice(0, 3).map((q) => ({ k, x: (q[1] / 1000) * s.w, y: (q[0] / 1000) * s.h })) : [])), found = [];
+      for (let b = 0; b < pts.length; b += 8) {
+        const q = pts.slice(b, b + 8), { masks, iou } = await this.run.dec(emb, Float32Array.from(q.flatMap((t) => [t.x * k, t.y * k, 0, 0])), Float32Array.from(q.flatMap(() => [1, -1])), q.length);
+        q.forEach((t, j) => {
+          let win = null; for (let c = 1; c < 4; c++) { const g = read(masks, (j * 4 + c) * G * G), v = iou[j * 4 + c]; if (v > 0.75 && g.area < total * 0.7 && (!win || v * g.st * Math.sqrt(g.area) > win.v)) win = { ...g, v: v * g.st * Math.sqrt(g.area) }; }
+          found.push({ k: t.k, at: [Math.min(s.gw - 1, ((t.x * G) / s.L) | 0), Math.min(s.gh - 1, ((t.y * G) / s.L) | 0)], g: win });
+        });
+      }
+      on({ type: 'scan', done: 2, total: 2 });
+      return { objects: keep, parts: [], surfaces: [], told, areas: this.flood(s, told.areas, found, keep) };
+    }
     // 画面いっぱいのテーブルやベッドは、色と質感が大事なので、物ではなく面として扱う
     const wide = objects.filter((o) => !o.say && [13, 57, 59, 60].includes(o.cls) && o.area > total * 0.2 && (o.x0 < 2) + (o.y0 < 2) + (o.x1 > s.gw - 3) + (o.y1 > s.gh - 3) >= 2);
     wide.forEach((o) => objects.splice(objects.indexOf(o), 1));
@@ -514,6 +552,48 @@ export class Engine {
       if (surfaces.every((g) => over(f, g) < 0.3 * Math.min(f.area, g.area))) surfaces.push(f);
     }
     return { objects, parts, surfaces, told };
+  }
+
+  // 面の種を、色の境目で止まりやすいように広げ、画面をすき間なく塗り分ける。物の裏側も続きとして塗る
+  flood(s, areas, found, objects) {
+    const N = G * G, own = new Int16Array(N).fill(-1), hide = new Uint8Array(N), cost = new Float64Array(N).fill(1e9), out = [];
+    for (const o of objects) for (let i = 0; i < N; i++) if (bit(o.bits, i)) hide[i] = 1;
+    const line = Array.from({ length: 512 }, () => []), push = (i, c, k) => { if (c < cost[i]) { cost[i] = c; own[i] = k; line[(c | 0) & 511].push(i, c); } };
+    // 小さい面を優先する
+    found.sort((a, b) => (b.g?.area ?? 1e9) - (a.g?.area ?? 1e9));
+    const seed = new Int16Array(N).fill(-1);
+    for (const f of found) if (f.g) { const n = new Map(); for (const q of found) if (bit(f.g.bits, q.at[1] * G + q.at[0])) n.set(q.k, (n.get(q.k) ?? 0) + 1); if ([...n].some(([k, c]) => k !== f.k && (c > (n.get(f.k) ?? 0) || (c === n.get(f.k) && k < f.k)))) f.g = null; }
+    for (const f of found) if (f.g) for (let i = 0; i < N; i++) if (!hide[i] && bit(f.g.bits, i)) seed[i] = f.k;
+    for (const f of found) for (let y = -2; y < 3; y++) for (let x = -2; x < 3; x++) { const u = f.at[0] + x, v = f.at[1] + y; if (u >= 0 && v >= 0 && u < s.gw && v < s.gh) seed[v * G + u] = f.k; }
+    const avg = areas.map(() => [0, 0, 0, 0]);
+    for (let i = 0; i < N; i++) if (seed[i] >= 0) { push(i, 0, seed[i]); const m = avg[seed[i]]; for (let c = 0; c < 3; c++) m[c] += s.lab[i * 3 + c]; m[3]++; }
+    for (const m of avg) for (let c = 0; c < 3; c++) m[c] /= m[3] || 1;
+    for (let c0 = 0, idle = 0; idle < 512; c0++) {
+      const b = line[c0 & 511]; if (!b.length) { idle++; continue; } idle = 0;
+      while (b.length) {
+        const c = b.pop(), i = b.pop(); if (c > cost[i]) continue;
+        const x = i % G, y = (i / G) | 0, k = own[i], m = avg[k];
+        for (const [a, e] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const u = x + a, w = y + e, j = w * G + u; if (u < 0 || w < 0 || u >= s.gw || w >= s.gh || cost[j] === 0) continue;
+          // 物の裏では色が分からないので、近さだけで決める。横より縦に広がりにくくして、地平線を保つ
+          const d = hide[j] ? (e ? 4 : 1.5) : 1 + Math.min(60, Math.hypot(s.lab[j * 3] - s.lab[i * 3], s.lab[j * 3 + 1] - s.lab[i * 3 + 1], s.lab[j * 3 + 2] - s.lab[i * 3 + 2])) + Math.min(60, Math.hypot(s.lab[j * 3] - m[0], s.lab[j * 3 + 1] - m[1], s.lab[j * 3 + 2] - m[2])) * 0.4;
+          push(j, c + d, k);
+        }
+      }
+    }
+    // 細かい島をならす
+    for (let t = 0; t < 5; t++) { const old = own.slice(), n = new Uint8Array(areas.length); for (let y = 0; y < s.gh; y++) for (let x = 0; x < s.gw; x++) { n.fill(0); let b = Math.max(0, old[y * G + x]); for (let v = Math.max(0, y - 3); v <= Math.min(s.gh - 1, y + 3); v++) for (let u = Math.max(0, x - 3); u <= Math.min(s.gw - 1, x + 3); u++) { const k = old[v * G + u]; if (k >= 0 && ++n[k] > n[b]) b = k; } own[y * G + x] = b; } }
+    areas.forEach((a, k) => {
+      const bits = new Uint32Array(WORDS), px = [[], [], []]; let area = 0;
+      for (let i = 0; i < N; i++) if (own[i] === k) { bits[i >>> 5] |= 1 << (i & 31); area++; if (!hide[i]) { const q = (((i / G) | 0) * s.gw + (i % G)) * 4; for (let c = 0; c < 3; c++) px[c].push(s.rgb[q + c]); } }
+      if (area > 40) out.push({ kind: a.kind, bits, area, rgb: px.map((v) => (v.length ? v.sort((x, y) => x - y)[v.length >> 1] : 128)) });
+    });
+    return out;
+  }
+  // 面を1枚の素材で塗る指示にする
+  texture(s, a) {
+    const L = a.rgb[0] * 0.3 + a.rgb[1] * 0.59 + a.rgb[2] * 0.11, [title, crop, size] = AREAS[a.kind === '空' && L < 60 ? '夜空' : a.kind], i = this.lib.names?.list.indexOf(title) ?? -1;
+    return i < 0 ? null : { i, x: s.gw / 2, y: s.gh / 2, w: s.gw, h: s.gh, rot: 0, flip: 0, clip: a.bits, area: a.area, fill: { crop, size, rgb: a.rgb } };
   }
 
   backdrop(s, e, hint) {
@@ -692,14 +772,19 @@ export class Engine {
     if (r.part === 'skin') { const p = this.cover(s, r); if (p) return { ...p, part: r.part, cls: 0, named: true }; }
     const lib = this.lib, n = lib.n, q = this.query(r.e), sem = new Float32Array(n), known = r.cls !== undefined || !!r.hint;
     let top;
+    // 説明された物は、題名の合う素材だけから選ぶ。合う素材がなければ描かず、面のままにする
+    const only = !r.strict || r.free ? null : r.cls !== 0 ? this.named(r) : lib.names && (r.say ? r.say.facing === 'back' : r.area < s.gw * s.gh * 0.03) ? ((this.pose ??= {})[r.say ? 'b' : 'c'] ??= lib.names.list.map((t, i) => ((r.say ? BACKS : CROWD).test(plain(t)) && !(lib.flag[i] & FLAG.plain) ? i : -1)).filter((i) => i >= 0)) : null; if (only && !only.length) return null;
     if (known) {
       // 何か分かった物：同じ種類の素材に絞り、その中で様子と形が近いものを選ぶ
       const like = r.cls === undefined ? null : lib.like(r.cls), tone = this.tone(s, r), still = r.cls === undefined ? !ALIVE.test(r.say?.names.join() ?? '') : r.cls > 0 && (r.cls < 14 || r.cls > 23);
-      for (let i = 0; i < n; i++) sem[i] = (like ? like[i] * 1.2 : lib.flag[i] & (FLAG.plain | FLAG.group) ? -1 : 0) + this.sim(q, i) * (r.cls === 0 ? 1.5 : 1.1) + (r.tags ? lib.agree(r.tags, i, r.cls !== 0) * r.sure : 0) - this.shade(tone, i, r) * 0.006 - (r.cls === 0 && !lib.skin[i] ? 0.6 : 0) - (still && lib.folk[i] ? 1.2 : 0);
+      for (let i = 0; i < n; i++) sem[i] = (like ? like[i] * 1.2 : lib.flag[i] & (FLAG.plain | FLAG.group) ? -1 : 0) + this.sim(q, i) * (r.cls === 0 ? 1.5 : 1.1) + (r.tags ? lib.agree(r.tags, i, r.cls !== 0) * r.sure : 0) - this.shade(tone, i, r) * (only ? 0.014 : 0.006) - (r.cls === 0 && !lib.skin[i] ? 0.6 : 0) - (still && lib.folk[i] ? 1.2 : 0);
       // 傘を差す、ラケットを持つなど、一緒に写っている物が描かれた人の絵を選びやすくする
       if (r.near?.size && r.cls === 0) for (let i = 0; i < n; i++) { const w = lib.rec[i * REC + 3], a = (w >>> 8) & 255, b = (w >>> 16) & 255; if (r.near.has(a) || r.near.has(b)) sem[i] += 0.5; }
       // 説明するAIが挙げた題名との近さ(0〜1)
-      if (r.hint) for (let i = 0; i < n; i++) sem[i] += r.hint[i] * 2.2;
+      if (r.hint) for (let i = 0; i < n; i++) sem[i] += r.hint[i] * (only ? 0.9 : 2.2);
+      // 説明にある性別と年代に合わせる
+      const who = r.cls === 0 && r.say ? r.say.names.join() : '', fem = /女|婆|ばあ|おば|母/.test(who), male = !fem && /男|爺|じい|おじ|父/.test(who);
+      if (fem || male) for (let i = 0; i < n; i++) { const t = lib.names.list[i], f = /女|婆|ばあ|おばさん|母/.test(t), g = /男|爺|じい|おじ|父|少年/.test(t); if (f !== g) sem[i] += f === fem ? 0.35 : -0.5; }
       top = topk(sem, 160);
     } else {
       // 分からない物：意味と見た目の両方から候補を出す。照明がUFOになるのはここ
@@ -708,7 +793,8 @@ export class Engine {
       for (let i = 0; i < n; i++) { let c = 0; for (let j = 4; j < 8; j++) { const w = lib.rec[i * REC + j]; c += cs[w & 1023] * ((w >>> 10) & 63) + cs[(w >>> 16) & 1023] * (w >>> 26); } const f = lib.flag[i]; sem[i] = this.sim(q, i) * 1.3 + (word / 63) * c - (f & FLAG.plain ? 1 : 0) - (lib.folk[i] ? 0.5 : 0); look[i] += sem[i] * 0.6; }
       top = [...new Set([...topk(look, 130), ...topk(sem, 60)])];
     }
-    if (known && r.hint) top = [...new Set([...top, ...topk(r.hint, 24)])];
+    if (only) top = only;
+    else if (known && r.hint) top = [...new Set([...top, ...topk(r.hint, 24)])];
     // 布団やテーブルのように画面の2辺以上で切れている大きな物は、輪郭どおりに切り抜いた素材で余さず埋める
     if (known && !r.tags && !r.part && (r.hint || [13, 57, 59, 60].includes(r.cls))) {
       const e = this.edges(s, r), cut = (e.l > 0.3) + (e.r > 0.3) + (e.t > 0.3) + (e.b > 0.3);
@@ -716,17 +802,36 @@ export class Engine {
         if (r.hint) { const near = topk(r.hint, 40).filter((i) => !lib.folk[i]), m = Math.max(...near.map((i) => r.hint[i])); if (m > 0.35) pool = near.filter((i) => r.hint[i] > m * 0.4); }
         const c = this.cover(s, r, pool); if (c) return { ...c, named: true, cls: r.cls }; }
     }
+    const stretch = only && r.say && STRETCH.test(r.say.names.join());
     let win = null;
     for (const i of top) {
-      const f = this.fit(s, r, i);
+      let f = this.fit(s, r, i);
+      if (stretch) for (const k of [0.72, 0.85, 1.18, 1.4]) { const g = this.fit(s, r, i, null, k); if (g.v - Math.abs(Math.log(k)) * 0.12 > f.v) f = g; }
       const score = sem[i] + f.iou * (known ? 0.7 : 1.1) - f.err * (known ? 0.012 : 0.022) + f.way * 0.3 - Math.min(4, lib.used[i]) * (known ? 0.16 : 0.4);
       if (!win || score > win.score) win = { ...f, i, score, sem: sem[i] };
     }
     // 形の合う絵がないかたまりは、面と同じように、絵の一部を形どおりに切り抜いて使う
     if (win && !known && (win.iou < 0.52 || win.err > 26)) { const c = this.cover(s, r); if (c && (win.iou < 0.52 || c.err < win.err * 0.8)) return c; if (win.iou < 0.45) return null; }
-    if (!win || win.iou < 0.2) return null;
+    // 枝だけの木や街灯のように、すかすかで形が取れない物は、囲みの大きさに合わせて置く
+    if (only && r.box && !r.boxed && r.cls !== 0 && (!win || win.iou < 0.5)) {
+      const k = G / s.L, x0 = Math.max(0, Math.round(r.box[0] * k)), y0 = Math.max(0, Math.round(r.box[1] * k)), x1 = Math.min(s.gw - 1, Math.round(r.box[2] * k) - 1), y1 = Math.min(s.gh - 1, Math.round(r.box[3] * k) - 1), bits = new Uint32Array(WORDS); let area = 0;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * G + x; bits[i >>> 5] |= 1 << (i & 31); area++; }
+      if (area > 30) return this.choose(s, { ...r, bits, area, x0, y0, x1, y1, edge: null, boxed: true });
+    }
+    if (only && r.cls === 0 && !r.free && (!win || win.iou < 0.3)) return this.choose(s, { ...r, free: true });
+    if (!win || win.iou < (only ? (r.boxed ? 0.18 : 0.3) : 0.2)) return null;
     win.named = true; win.area = r.area; win.concept = -1; win.cls = r.cls; win.tags = r.tags;
     return win;
+  }
+
+  // 題名が説明と合う素材。よく写る物は、決めておいた素材の中から選ぶ
+  named(r) {
+    const lib = this.lib, h = r.hint; if (!h) return r.cls > 0 ? topk(lib.like(r.cls), 60).filter((i) => !lib.folk[i] || (r.cls > 13 && r.cls < 24)) : [];
+    this.titles ??= lib.names.list.reduce((m, t, i) => { const k = plain(t); (m.get(k) ?? m.set(k, []).get(k)).push(i); return m; }, new Map());
+    const live = ALIVE.test(r.say.names.join()), v = h.map((x, i) => (lib.flag[i] & (FLAG.plain | FLAG.group | FLAG.back) || (lib.folk[i] && !live) ? 0 : x));
+    const names = [...r.say.names, r.say.kind].filter(Boolean), kind = KINDS[r.say.kind] ?? names.map((n) => KINDS[n]).find(Boolean);
+    const at = topk(v, 24), m = Math.max(...at.map((i) => v[i])), near = m >= (kind ? 0.6 : 0.42) ? at.filter((i) => v[i] > m * 0.75) : [];
+    return kind ? [...new Set([...kind.flatMap((t) => this.titles.get(t) ?? []), ...near])] : near;
   }
 
   // 領域を素材と同じ大きさの縮図にして、全素材と輪郭・色・縦横比を一度に比べる
@@ -777,14 +882,16 @@ export class Engine {
   }
 
   // 輪郭がいちばん重なる位置・大きさ・傾き・向きを探す
-  fit(s, r, i, cut) {
-    const lib = this.lib, bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, asp = lib.aspect[i] / (cut ? cut[1] - cut[0] : 1), v0 = cut ? cut[0] : 0, vh = cut ? cut[1] - cut[0] : 1;
+  fit(s, r, i, cut, wide = 1) {
+    const lib = this.lib, bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, asp = (lib.aspect[i] / (cut ? cut[1] - cut[0] : 1)) * wide, v0 = cut ? cut[0] : 0, vh = cut ? cut[1] - cut[0] : 1;
     const cx = r.x0 + bw / 2, cy = r.y0 + bh / 2;
     const hc = Math.min(bh, bw / asp), hv = Math.max(bh, bw / asp);
-    const cutB = r.y1 > s.gh - 3, cutT = r.y0 < 2, cutL = r.x0 < 2, cutR = r.x1 > s.gw - 3, tilt = r.cls === undefined ? 1 : r.cls < 14 || (r.cls > 55 && r.cls < 63) || r.cls === 68 || r.cls === 72 ? 0 : 0.5;
-    const e = this.edges(s, r), free = (r.cls === undefined || LOOSE.has(r.cls)) && !(lib.flag[i] & (FLAG.letter | FLAG.human | FLAG.group));
+    const cutB = r.y1 > s.gh - 3, cutT = r.y0 < 2, cutL = r.x0 < 2, cutR = r.x1 > s.gw - 3, tilt = r.strict && !LOOSE.has(r.cls) ? 0 : r.cls === undefined ? 1 : r.cls < 14 || (r.cls > 55 && r.cls < 63) || r.cls === 68 || r.cls === 72 ? 0 : 0.5;
+    const e = this.edges(s, r), free = ((r.cls === undefined && !r.strict) || LOOSE.has(r.cls)) && !(lib.flag[i] & (FLAG.letter | FLAG.human | FLAG.group));
     // 顔が左右のどちらを向いているか分かっていれば、逆を向く置き方は減点する
     const way = r.dir && lib.note ? r.dir * Math.max(-1, Math.min(1, lib.note[i] / 35)) : 0, facing = way ? way * 0.22 : r.look && Math.abs(lib.look[i]) > 0.03 ? r.look * Math.sign(lib.look[i]) * 0.12 : 0;
+    // 左右を裏返すのは、向きのある生き物と乗り物だけ。看板などの文字が裏返るのを防ぐ
+    const flips = lib.flag[i] & FLAG.letter || (r.strict && !(r.cls >= 0 && r.cls < 24) && !ALIVE.test(r.say?.names.join() ?? '')) ? [0] : [0, 1];
     let best = null;
     const test = (x, y, h, rot, flip, turned = best?.turned, loss = 0) => {
       const w = h * asp, c = Math.cos(rot), sn = Math.sin(rot), o = i * T * T;
@@ -800,7 +907,7 @@ export class Engine {
         inn++;
         err += Math.hypot(lib.lab[j * 3] - s.lab[g * 3], lib.lab[j * 3 + 1] - s.lab[g * 3 + 1], lib.lab[j * 3 + 2] - s.lab[g * 3 + 2]);
       }
-      const cell = (w * h) / (T * T), I = inn * cell, iou = I / (op * cell + r.area - I + 1e-6) - loss;
+      const cell = (w * h) / (T * T), I = inn * cell, iou = I / (op * cell + r.area - I + 1e-6) - loss - (r.strict && cutB && !cutT ? Math.max(0, r.y0 - (y - h / 2)) / bh * 0.6 : 0);
       err = inn ? err / inn : 100;
       const v = iou - err * 0.004 - (turned ? 0.06 : Math.abs(rot) * 0.1) + (flip ? -facing : facing);
       if (!best || v > best.v) best = { cut, v, iou: Math.min(1, iou), err, x, y, w, h, rot, flip, turned, way: flip ? -way : way };
@@ -809,13 +916,13 @@ export class Engine {
     const hd = r.chin && !cut && cutB ? lib.head(i) : null, top = hd ? lib.crown(i) : 0, tall = hd ? hd[1] - top : 0;
     if (hd && tall > 0.12 && r.chin[1] - r.y0 > r.chin[2] * 0.5) {
       const H = (r.chin[1] - r.y0) / tall, mid = (hd[2] + hd[3]) / 2 - 0.5;
-      for (const flip of lib.flag[i] & FLAG.letter ? [0] : [0, 1]) for (const k of [1, 1.15, 1.32, 1.52, 1.75, 2]) for (const j of [-0.06, 0, 0.06]) {
+      for (const flip of flips) for (const k of [1, 1.15, 1.32, 1.52, 1.75, 2]) for (const j of [-0.06, 0, 0.06]) {
         const h = H * k, w = h * asp, y = r.y0 + (0.5 - top) * h, chin = r.y0 + tall * h;
         test(r.chin[0] - (flip ? -mid : mid) * w + j * w, y, h, 0, flip, false, Math.log(k) * 0.3 + Math.max(0, s.gh - y - h / 2) / bh * 1.5 + Math.max(0, chin / s.gh - 0.85) * 6);
       }
       return best;
     }
-    for (const flip of lib.flag[i] & FLAG.letter ? [0] : [0, 1]) {
+    for (const flip of flips) {
       for (const rot of tilt ? [0, -0.3 * tilt, 0.3 * tilt] : [0]) for (const k of [0, 0.35, 0.8]) test(cx, cy, hc + (hv - hc) * k, rot, flip, false);
       // 画面の下で切れている人などは、全身の絵を頭の位置に合わせ、下をはみ出させる
       // 上や左右で切れている物も同じ。写っている側の端を合わせ、残りを画面の外に出す

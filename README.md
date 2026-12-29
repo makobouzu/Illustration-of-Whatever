@@ -80,3 +80,10 @@ AI_GATEWAY_API_KEY=<Vercelの AI Gateway で作った鍵>
 - [OpenCLIP](https://github.com/mlfoundations/open_clip) ViT-B/32 LAION-400M (MIT)
 
 makobouzu (Makoto Amano)
+
+## 描き方の決まり
+
+- 写真のAIは、画面の下地になる「面」(空・道路・壁など)と、その上の「物」を答える。
+- 面は `public/engine/areas.js` の素材を、写真の色に寄せて敷く。物の素材は形も色も変えない(大きさ・左右・縦横の比だけ合わせる)。
+- よく写る物に使う素材は `public/engine/kinds.js` で決めている。変な素材が選ばれたら、ここを直す。
+- 名前に合う素材がない物は描かない。

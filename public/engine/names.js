@@ -13,7 +13,7 @@ export const ALIVE = /人|男|女|子供|子ども|少年|少女|赤ちゃん|�
 
 export class Names {
   constructor(list) {
-    this.n = list.length; this.at = new Map(); this.len = new Float32Array(this.n);
+    this.list = list; this.n = list.length; this.at = new Map(); this.len = new Float32Array(this.n);
     // かっこの中(男性、背景素材など)は補足なので軽く見る
     list.forEach((t, i) => {
       const s = String(t).normalize('NFKC'), main = grams(clean(s.replace(/\(.*?\)/g, ''))), sub = grams(clean((s.match(/\((.*?)\)/g) ?? []).join('').replace(/[()]/g, '')));

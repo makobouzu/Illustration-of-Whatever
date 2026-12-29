@@ -1,12 +1,12 @@
 *{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
 :root{--ink:#4a3a32;--m:16px;--t:env(safe-area-inset-top);--b:env(safe-area-inset-bottom);--l:env(safe-area-inset-left);--r:env(safe-area-inset-right)}
-html,body{height:100%;overflow:hidden;background:#fff;color:var(--ink);overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+html,body{height:100%;overflow:hidden;overflow:clip;background:#fff;color:var(--ink);overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 body{position:fixed;inset:0;font:16px/24px "Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic",Arial,sans-serif}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 button:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-main{position:absolute;inset:0;overflow:hidden}
+main{position:absolute;inset:0;overflow:hidden;overflow:clip}
 main>video,main>canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .mirror{transform:scaleX(-1)}
 .hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -24,7 +24,15 @@ div.big:active{transform:none}
 .pip{position:absolute;left:calc(var(--l) + var(--m));bottom:max(24px,calc(var(--b) + 8px));border:3px solid #fff;border-radius:8px;background:#fff;overflow:hidden}
 .pip,.pip img{display:block;object-fit:cover}
 .pip img,img.pip{width:auto;height:auto;max-width:min(24vw,240px);max-height:32dvh}
-@media (max-width:639px){h1.tight{font-size:16px;line-height:20px;width:114px;white-space:normal}}
+@media (max-width:639px){h1.tight{font-size:16px;line-height:20px}}
+h1 br{display:none}
+@media (max-width:639px){h1.tight br{display:inline}}
+.typed{position:absolute;left:24px;right:24px;top:50%;transform:translateY(-50%);text-align:center;font-size:clamp(20px,5.6vw,32px);line-height:1.5;font-weight:700;pointer-events:none;text-wrap:balance}
+.typed>span{background:#fff;padding:4px 12px;border-radius:8px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.typed b{font-weight:inherit}
+.typed i{display:inline-block;width:2px;height:1em;margin:0 2px;vertical-align:-.12em;background:currentColor;animation:blink 1s steps(1) infinite}
+.typed small{display:block;width:max-content;margin:16px auto 0;padding:0 12px;background:#fff;border-radius:8px;font-size:14px;line-height:24px;font-weight:400}
+@keyframes blink{50%{opacity:0}}
 .flip{position:absolute;left:calc(50% + 88px)}
 .pick{position:absolute;right:calc(50% + 88px);display:grid;cursor:pointer}
 .pick input{position:absolute;inset:0;width:100%;opacity:0;font-size:0;cursor:pointer}
@@ -43,8 +51,10 @@ main.whole>canvas{object-fit:contain}
 .message button{margin-top:16px;height:48px;padding:0 24px;border:2px solid var(--ink);border-radius:24px;font-weight:700}
 #about{position:absolute;inset:0;display:grid;align-items:end}
 #shade{position:absolute;inset:0;background:rgba(0,0,0,.4)}
-#sheet{position:relative;width:100%;max-width:480px;max-height:calc(100dvh - var(--t) - 16px);overflow:auto;margin:0 auto;background:#fff;border-radius:24px 24px 0 0;padding:24px 24px max(24px,var(--b));display:grid;gap:16px;font-size:14px;animation:rise .24s ease-out}
-@keyframes rise{from{transform:translateY(100%)}}
+#sheet{position:relative;width:100%;max-width:480px;max-height:calc(100dvh - var(--t) - 16px);overflow:auto;margin:0 auto;background:#fff;border-radius:24px 24px 0 0;padding:24px 24px max(24px,var(--b));display:grid;gap:16px;font-size:14px;animation:rise .2s ease-out}
+#shade{animation:show .2s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}}
+@keyframes show{from{opacity:0}}
 #sheet h2{font-size:20px;line-height:24px;padding-right:56px}
 #sheet h3{font-size:14px}
 #sheet ul{list-style:none;margin-top:-8px}

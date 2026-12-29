@@ -70,15 +70,15 @@ async function open(remote) {
 const load = (remote) => (ready ??= (async () => { await open(remote); for (const k of ['det', 'face', 'enc', 'dec', 'clip']) for (const f of MODELS[k]) await part(f); send({ type: 'ready' }); })().catch((e) => { ready = null; got = 0; throw e; }));
 
 // 縮めた写真をサーバーのAIに見せ、写っている物の説明を受け取る。届かなければ、端末の中の判断だけで描く
-async function tell(jpeg) {
+async function tell(jpeg, job) {
   if (!jpeg) return null;
   const list = titles?.();
-  try { const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg, signal: AbortSignal.timeout(9000) }); if (!r.ok) return null; const d = await r.json(); await list; return d; } catch { await list; return null; }
+  try { const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg, signal: AbortSignal.timeout(17000) }); if (!r.ok) return null; const d = await r.json(); send({ type: 'told', job, things: d.things.map(({ names, en }) => ({ ja: names[0], en })) }); await list; return d; } catch { await list; return null; }
 }
 
 self.onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'load') await load(m.remote);
-    if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send({ ...e, job: m.job }), { told }); }
+    if (m.type === 'run') { const told = load(m.remote).then(() => tell(m.jpeg, m.job)); await load(m.remote); await engine.process({ data: new Uint8ClampedArray(m.buf), w: m.w, h: m.h }, (e) => send({ ...e, job: m.job }), { told }); }
   } catch (e) { send({ type: 'error', job: m.job, message: String(e?.message ?? e) }); }
 };
