@@ -94,7 +94,7 @@ final class Files: NSObject, WKURLSchemeHandler {
     private func place() async throws -> URL {
         if let remote { return remote }
         struct Place: Decodable { let url: URL }
-        let (data, _) = try await URLSession.shared.data(from: site.appendingPathComponent("api/materials"))
+        let (data, _) = try await URLSession.shared.data(from: site.appendingPathComponent("api/place"))
         let url = try JSONDecoder().decode(Place.self, from: data).url
         guard url.scheme == "https" else { throw URLError(.badURL) }
         remote = url
