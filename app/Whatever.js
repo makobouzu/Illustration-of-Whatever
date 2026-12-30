@@ -10,6 +10,7 @@ const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} 
 const Ring = ({ p }) => <svg className="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="37" />{p != null && <circle className="run" cx="40" cy="40" r="37" pathLength="1" strokeDasharray={`${p} 1`} />}</svg>;
 const FLIP = 'M5 10a7.4 7.4 0 0 1 13.4-2M19 14a7.4 7.4 0 0 1-13.4 2M19.2 3.8v4.6h-4.6M4.8 20.2v-4.6h4.6';
 const OPEN = 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.8v.01';
+const FLAG = 'M7 20V4.5M7 5h11l-3 4 3 4H7';
 const SAVE = 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14', SHUT = 'M7 7l10 10M17 7L7 17';
 
 // 「それ」のところに、見つけた物の名前を1文字ずつ入れては消す。文字は React を通さず直接書き換える
@@ -60,6 +61,8 @@ export default function Whatever() {
   const video = useRef(null), shot = useRef(null), canvas = useRef(null), stream = useRef(null), shut = useRef(null), info = useRef(null);
   const [checking, setChecking] = useState(false); // 写真と見比べている間
   const [names, setNames] = useState([]); // 待っている間に見せる、見つけた物の名前
+  const [report, setReport] = useState(null); // 報告の窓。null 閉じている / ask / send / sent / unsent
+  const [why, setWhy] = useState('');
   const [tag, setTag] = useState(null); // 絵の上に出す、素材の題名
   const last = useRef(null), touched = useRef(false), ask = useRef(0);
   const t = TEXT[lang];
@@ -77,7 +80,7 @@ export default function Whatever() {
   const redo = () => { setError(null); draw().again(lang).catch(() => setError('fail')); };
 
   const openCamera = async (face) => {
-    closeCamera(); setError(null); setMode('live'); setNow(null);
+    closeCamera(); setError(null); setReport(null); setMode('live'); setNow(null);
     const id = ask.current;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: face, width: { ideal: 1280 }, height: { ideal: 960 } } });
@@ -155,10 +158,23 @@ export default function Whatever() {
           {mode !== 'live' && <button className="round" aria-label={mode === 'work' ? t.stop : t.back} onClick={mode === 'work' ? cancel : () => openCamera(facing)}><Icon d={SHUT} /></button>}
           {mode === 'done' && <button className="round" aria-label={t.save} onClick={save}><Icon d={SAVE} /></button>}
         </div>
+        <div className="end">
+        {mode === 'done' && <button className="round" aria-label={t.report} onClick={() => { setWhy(''); setReport('ask'); }}><Icon d={FLAG} /></button>}
         <button ref={info} className="round" aria-label={t.about} onClick={() => setAbout(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10.5v7" /><path d="M12 6.5v.01" strokeWidth="3" /></svg></button>
+        </div>
       </header>
 
-      {error && <div className="message" role="alert"><p>{t[error]}</p>{error === 'fail' || error === 'busy' ? <><button onClick={redo}>{t.redo}</button><button onClick={cancel}>{t.back}</button></> : <button onClick={() => openCamera(facing)}>{t.retry}</button>}</div>}
+      {report && <form className="message report" role="dialog" aria-modal="true" aria-label={t.report} onKeyDown={(e) => e.key === 'Escape' && setReport(null)} onSubmit={async (e) => { e.preventDefault(); setReport('send'); setReport(await draw().report(why) ? 'sent' : 'unsent'); }}>
+        {report === 'sent' || report === 'unsent' ? <p role="status">{t[report]}</p> : <fieldset disabled={report === 'send'}>
+          <legend>{t.reportWhy}</legend>
+          {['sexual', 'violence', 'hateful', 'other'].map((k) => <label key={k}><input type="radio" name="why" value={k} checked={why === k} onChange={() => setWhy(k)} />{t[k]}</label>)}
+          <small>{t.reportNote}</small>
+          <button type="submit" disabled={!why}>{t.send}</button>
+        </fieldset>}
+        {report === 'unsent' && <a href={`/privacy.html#contact-${lang}`} target="_blank" rel="noopener">{t.contact}</a>}
+        <button type="button" onClick={() => setReport(null)}>{t.shut}</button>
+      </form>}
+      {error && <div className="message" role="alert"><p>{t[error]}</p>{error === 'unfit' ? <button onClick={cancel}>{t.back}</button> : error === 'fail' || error === 'busy' ? <><button onClick={redo}>{t.redo}</button><button onClick={cancel}>{t.back}</button></> : <button onClick={() => openCamera(facing)}>{t.retry}</button>}</div>}
 
       <nav inert={about}>
         {mode === 'live' ? <>
@@ -188,6 +204,7 @@ export default function Whatever() {
             <li>{t.by}: <a href="https://www.irasutoya.com" target="_blank" rel="noopener">{lang === 'ja' ? 'いらすとや' : 'Irasutoya'}</a></li>
             <li>{t.ai}: {t.models}</li>
             <li><a href="https://github.com/makobouzu/Illustration-of-Whatever" target="_blank" rel="noopener">{t.code}</a></li>
+            <li><a href={`/privacy.html#contact-${lang}`} target="_blank" rel="noopener">{t.contact}</a></li>
           </ul>
         </div>
       </section>}

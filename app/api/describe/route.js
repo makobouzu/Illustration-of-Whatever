@@ -4,6 +4,7 @@ import { AREAS } from '../../../public/engine/areas.js';
 import { STAGES } from '../../../public/engine/stages.js';
 import { KINDS } from '../../../public/engine/kinds.js';
 import { ask, guard, say, words, tried } from '../../../lib/ask.js';
+import { KINDS as UNFIT, RULE, strike, unfit } from '../../../lib/safe.js';
 
 export const runtime = 'nodejs';
 export const maxDuration = 40;
@@ -14,11 +15,14 @@ const str = { type: 'string' }, int = { type: 'integer' }, list = (items, max, m
 const obj = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 // 返事を早くするため、項目名は1文字にして、あとで読みやすい名前に直す
 const schema = (en) => obj({
+  x: { type: 'string', enum: Object.keys(UNFIT) },
   g: { type: 'string', enum: [...STAGE, 'なし'] }, h: int,
   areas: list(obj({ kind: { type: 'string', enum: SURFACE }, side: { type: 'string', enum: SIDES }, v: list(int, 2, 2), c: str, poly: list(list(int, 2, 2), 8, 3) }), 7),
   things: list(obj({ n: str, t: str, l: str, s: list(str, 5, 2), m: list(str, 2), ...(en ? { e: str } : {}), b: list(int, 4, 4), d: int, f: { type: 'string', enum: Object.keys(FACING) }, p: { type: 'string', enum: Object.keys(POSE) }, c: str }), 24, 0),
 });
 const PROMPT = (en) => `この写真を、いらすとやの素材だけで描き直します。まず舞台になる背景を1枚選び、その上に「物」をたくさん置きます。
+${RULE}
+「なし」以外のときは、残りの項目は空や最小限でよい。
 g(舞台): 写真の場所や雰囲気に合う背景を、次から1つ選ぶ: ${STAGE.join(' / ')}
 - 場所の種類、屋内か屋外か、昼か夜かを優先して選ぶ。ぴったりでなくても、見た人が「この場所のことだ」と分かれば選ぶ。何枚か近ければ、余計な物の少ないほうにする。
 - 通りの絵は、道の真ん中から奥を見通した写真だけに使う。建物を正面や斜めから見た写真、車道が横切る写真は「なし」。
@@ -67,17 +71,19 @@ function mend(text, early) {
 }
 
 export async function POST(req) {
-  const { no, key } = guard(req, 'image/jpeg', MAX, 'a'); if (no) return say(no);
+  const { no, key, id } = guard(req, 'image/jpeg', MAX, 'a'); if (no) return say(no);
   const img = Buffer.from(await req.arrayBuffer());
   if (img.length > MAX || img.length < 100 || img[0] !== 0xff || img[1] !== 0xd8) return say(400);
   const en = req.headers.get('x-lang') === 'en', test = tried(req);
   // 物の名前は、AIの答えが届いた分から1行ずつ返す。待っている間の文字に使う
   return new Response(new ReadableStream({ async start(c) {
   const put = (o) => { try { c.enqueue(new TextEncoder().encode(`${JSON.stringify(o)}\n`)); } catch {} }; let shown = 0;
-  const on = (text) => { const m = [...text.matchAll(en ? /"e"\s*:\s*"((?:[^"\\]|\\.)*)"/g : /"n"\s*:\s*"((?:[^"\\]|\\.)*)"/g)]; for (; shown < Math.min(24, m.length); shown++) { let t = ''; try { t = JSON.parse(`"${m[shown][1]}"`).slice(0, 40); } catch {} if (t.trim()) put({ seen: t }); } };
+  // 断る写真だと分かったら、続きを待たずに止める。名前も画面に出さない
+  const on = (text) => { const x = text.match(/"x"\s*:\s*"([^"]*)"/)?.[1]; if (!x) return; if (unfit(x)) throw Object.assign(new Error('unfit'), { kind: UNFIT[x] }); const m = [...text.matchAll(en ? /"e"\s*:\s*"((?:[^"\\]|\\.)*)"/g : /"n"\s*:\s*"((?:[^"\\]|\\.)*)"/g)]; for (; shown < Math.min(24, m.length); shown++) { let t = ''; try { t = JSON.parse(`"${m[shown][1]}"`).slice(0, 40); } catch {} if (unfit('なし', [t])) throw Object.assign(new Error('unfit'), { kind: 'word' }); if (t.trim()) put({ seen: t }); } };
   try {
     const out = await ask(key, [{ type: 'text', text: PROMPT(en) }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${img.toString('base64')}` } }], 'scene', schema(en), 8000, 33e3, { heat: 0.4, on, test, mend, soon: 16e3 });
     if (test) console.log('describe', JSON.stringify({ g: out.g, h: out.h, areas: out.areas, things: out.things?.map((t) => [t.n, t.t, t.f, t.p, t.c, t.b.join()].join(' ')) }).slice(0, 3500));
+    const bad = !(out.x in UNFIT) ? 'unknown' : unfit(out.x, (Array.isArray(out.things) ? out.things : []).flatMap((t) => [t.n, t.t, t.l, ...(Array.isArray(t.s) ? t.s : [])]).filter((s) => typeof s === 'string')); if (bad) throw Object.assign(new Error('unfit'), { kind: bad });
     const num = (v, max) => Math.max(0, Math.min(max, Number(v) || 0)), one = (v) => words([v], 1)[0] ?? '';
     const things = (Array.isArray(out.things) ? out.things : []).slice(0, 24).map((t) => ({
       names: [one(t.n), one(t.t)].filter(Boolean), look: one(t.l), search: words(t.s, 5, 20), like: words(t.m, 2, 20), en: one(t.e), kind: KIND.includes(t.t) ? t.t : '',
@@ -89,7 +95,7 @@ export async function POST(req) {
     })).filter((a) => a.poly.length > 2);
     const stage = STAGES[out.g] ? { name: out.g, line: num(out.h, 1000) || 600 } : null;
     put({ done: { stage, areas, things } });
-  } catch (e) { console.error('describe', e.name, e.message?.slice(0, 80)); put({ no: /status (402|403|429)/.test(e.message ?? '') ? 429 : 502 }); }
+  } catch (e) { if (e.message === 'unfit') { strike(id, e.kind ?? 'provider'); put({ no: 451 }); c.close(); return; } console.error('describe', e.name, e.message?.slice(0, 80)); put({ no: /status (402|403|429)/.test(e.message ?? '') ? 429 : 502 }); }
   try { c.close(); } catch {}
   } }), { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' } });
 }

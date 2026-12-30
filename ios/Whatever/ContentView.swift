@@ -8,6 +8,7 @@ struct ContentView: View {
     @AppStorage("agreedAI") private var agreed = false
     @Environment(\.scenePhase) private var phase
     @State private var about = false
+    @State private var reporting = false
     @State private var note: String?
     @State private var saving = false
 
@@ -40,6 +41,7 @@ struct ContentView: View {
         .overlay(alignment: .top) { if let note { Plate(text: note).padding(.top, 72).transition(.opacity) } }
         .foregroundStyle(Color.ink)
         .preferredColorScheme(.light)
+        .sheet(isPresented: $reporting) { Report(words: words, studio: studio, lang: lang) }
         .sheet(isPresented: $about) { About(words: words, lang: $stored) }
         .task(id: agreed) {
             #if DEBUG
@@ -56,6 +58,7 @@ struct ContentView: View {
             }
         }
         .onChange(of: phase) { _, now in
+            if now == .active { studio.unlock() }
             guard agreed, studio.mode == .live else { return }
             Task { if now == .active { await camera.start() } else if now == .background { await camera.stop() } }
         }
@@ -74,12 +77,13 @@ struct ContentView: View {
                         if studio.mode == .done { Round(icon: .save, label: words.save) { save() }.disabled(saving) }
                     }
                     Spacer()
+                    if studio.mode == .done { Round(icon: .flag, label: words.report) { reporting = true } }
                     Round(icon: .info, label: words.about) { about = true }
                 }
                 Spacer()
                 ZStack {
                     if studio.mode == .live {
-                        Shutter(progress: studio.loading, enabled: camera.on, label: words.shoot) { shoot(size) }
+                        Shutter(progress: studio.loading, enabled: camera.on && !studio.locked, label: words.shoot) { shoot(size) }
                         Round(icon: .flip, label: words.flip) { Task { await camera.flip() } }.offset(x: 112).disabled(!camera.on)
                     } else if studio.mode == .work {
                         Ring(progress: studio.loading ?? studio.step).frame(width: 64, height: 64)
@@ -128,9 +132,11 @@ struct ContentView: View {
 
     private var message: (String, [(String, () -> Void)])? {
         if let trouble = studio.trouble {
-            let text = trouble == .busy ? words.busy : trouble == .photo ? words.photo : words.broken
+            let text = trouble == .busy ? words.busy : trouble == .photo ? words.photo : trouble == .unfit ? words.unfit : words.broken
+            if trouble == .unfit { return (text, [(words.back, back)]) }
             return (text, [(words.redo, { studio.again() }), (words.back, back)])
         }
+        if agreed, studio.mode == .live, studio.locked { return (words.locked, []) }
         if agreed, studio.mode == .live, camera.denied {
             return (words.denied, [(words.settings, { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } })])
         }

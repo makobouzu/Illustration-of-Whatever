@@ -10,7 +10,8 @@ struct Found: Equatable { let ja, en: String }
 @MainActor @Observable
 final class Studio: NSObject {
     enum Mode { case live, work, done }
-    enum Trouble { case broken, busy, photo }
+    enum Trouble { case broken, busy, photo, unfit }
+    enum Report { case ready, sending, sent, unsent }
 
     private(set) var mode = Mode.live
     private(set) var trouble: Trouble?
@@ -23,6 +24,9 @@ final class Studio: NSObject {
     private(set) var now: UIImage?
     private(set) var thumbs: (photo: UIImage?, art: UIImage?) = (nil, nil)
     private(set) var photo = false
+    var report = Report.ready
+    // 描けない写真が24時間に5回続いたら、最後の1回から24時間カメラを止める
+    private(set) var locked = Studio.full(Studio.refused)
     // 絵の横÷縦
     private(set) var shape: CGFloat = 1
 
@@ -115,6 +119,17 @@ final class Studio: NSObject {
 
     func touch(_ point: CGPoint) { touched = true; run("app.touch(\(point.x), \(point.y))") }
 
+    func send(_ why: String) { report = .sending; run("app.report('\(why)')") }
+
+    private static var refused: [Double] { (UserDefaults.standard.array(forKey: "refused") as? [Double] ?? []).filter { Date.now.timeIntervalSince1970 - $0 < 86400 } }
+    private static func full(_ times: [Double]) -> Bool { times.count >= 5 }
+    private func refuse() {
+        let times = Self.refused + [Date.now.timeIntervalSince1970]
+        UserDefaults.standard.set(times, forKey: "refused")
+        locked = Self.full(times)
+    }
+    func unlock() { locked = Self.full(Self.refused) }
+
     func pictures() async -> (art: Data, photo: Data)? {
         guard saving == nil else { return nil }
         return await withCheckedContinuation { saving = $0; run("app.save()") }
@@ -145,7 +160,10 @@ final class Studio: NSObject {
             run("app.show(false)")
             let last = tag
             Task { try? await Task.sleep(for: .seconds(1.5)); if !touched, tag == last { tag = nil } }
-        case "error": stop(value as? String == "busy" ? .busy : value as? String == "photo" ? .photo : .broken)
+        case "error":
+            if mode == .work, value as? String == "unfit" { refuse() }
+            stop(value as? String == "unfit" ? .unfit : value as? String == "busy" ? .busy : value as? String == "photo" ? .photo : .broken)
+        case "reported": report = value as? Bool == true ? .sent : .unsent
         case "broken": stop(.broken)
         case "files":
             let d = value as? [String: String], art = d?["art"].flatMap { Data(base64Encoded: $0) }, photo = d?["photo"].flatMap { Data(base64Encoded: $0) }
@@ -169,7 +187,7 @@ final class Studio: NSObject {
 
     // AIへの問い合わせ。ページの代わりに作品のサーバーへ送り、返事を届いた行から渡す
     private func ask(_ d: [String: Any]) {
-        guard let id = d["id"] as? Int, let path = d["path"] as? String, ["/api/describe", "/api/choose", "/api/review"].contains(path), let text = d["body"] as? String, let body = Data(base64Encoded: text) else { return }
+        guard let id = d["id"] as? Int, let path = d["path"] as? String, ["/api/describe", "/api/choose", "/api/review", "/api/report"].contains(path), let text = d["body"] as? String, let body = Data(base64Encoded: text) else { return }
         var request = URLRequest(url: site.appendingPathComponent(String(path.dropFirst())), timeoutInterval: 45)
         request.httpMethod = "POST"
         request.httpBody = body

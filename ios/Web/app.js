@@ -54,6 +54,7 @@ try {
     shoot: async (n, lang) => {
       try { done = false; const im = new Image(); im.src = `/photo?${n}`; await im.decode(); await s.shoot(im, { sw: im.naturalWidth, sh: im.naturalHeight, lang }); } catch (e) { tell('error', 'photo'); }
     },
+    report: async (why) => tell('reported', await s.report(why)),
     show: (photo) => { done = true; show(photo); },
     touch: (x, y) => { const k = fit(); tell('touch', s.at((x - (innerWidth - art.width * k) / 2) / (art.width * k), (y - (innerHeight - art.height * k) / 2) / (art.height * k))); },
     // 保存用に、絵と写真を渡す

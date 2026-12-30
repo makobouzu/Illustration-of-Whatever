@@ -1,7 +1,7 @@
 import SwiftUI
 
 // ボタンの絵。Web版(app/Whatever.js)と同じ線を、24×24の枠に描く
-enum Mark { case shut, save, info, flip }
+enum Mark { case shut, save, info, flip, flag }
 
 struct Sign: Shape {
     let mark: Mark
@@ -16,6 +16,7 @@ struct Sign: Shape {
         switch mark {
         case .shut: line([(7, 7), (17, 17)]); line([(17, 7), (7, 17)])
         case .save: line([(12, 4), (12, 15)]); line([(7.5, 10.5), (12, 15), (16.5, 10.5)]); line([(5, 19.5), (19, 19.5)])
+        case .flag: line([(7, 20), (7, 4.5)]); line([(7, 5), (18, 5), (15, 9), (18, 13), (7, 13)])
         case .info: line([(12, 10.5), (12, 17.5)]); line([(12, 6.5), (12, 6.51)])
         case .flip: turn(196, 328); turn(16, 148); line([(19.2, 3.8), (19.2, 8.4), (14.6, 8.4)]); line([(4.8, 20.2), (4.8, 15.6), (9.4, 15.6)])
         }
@@ -203,6 +204,49 @@ struct Consent: View {
     }
 }
 
+// できた絵を報告する窓
+struct Report: View {
+    let words: Words
+    let studio: Studio
+    let lang: Lang
+    @State private var why: String?
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text(words.report).font(.system(size: 20, weight: .bold))
+                    Spacer()
+                    Round(icon: .shut, label: words.close) { dismiss() }
+                }
+                if studio.report == .sent {
+                    Text(words.sent)
+                    Button(words.close) { dismiss() }.buttonStyle(Wide())
+                } else {
+                    Text(words.reportWhy)
+                    ForEach([("sexual", words.sexual), ("violence", words.violence), ("hateful", words.hateful), ("other", words.other)], id: \.0) { id, text in
+                        Button { why = id } label: {
+                            HStack(spacing: 8) { Image(systemName: why == id ? "largecircle.fill.circle" : "circle").font(.system(size: 24)); Text(text); Spacer() }
+                                .frame(minHeight: 48).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityAddTraits(why == id ? .isSelected : [])
+                    }
+                    Text(words.reportNote).font(.system(size: 14)).lineSpacing(4)
+                    if studio.report == .unsent {
+                        Text(words.unsent)
+                        Link(destination: URL(string: "https://illustration-of-whatever.vercel.app/privacy.html#contact-\(lang.rawValue)")!) { Text(words.contact).underline().frame(minHeight: 32) }
+                    }
+                    Button(words.send) { if let why { studio.send(why) } }.buttonStyle(Wide())
+                        .disabled(why == nil || studio.report == .sending).opacity(why == nil || studio.report == .sending ? 0.3 : 1)
+                }
+            }
+            .font(.system(size: 16)).padding(24)
+        }
+        .foregroundStyle(Color.ink).background(.white).presentationDetents([.large]).preferredColorScheme(.light)
+        .onAppear { studio.report = .ready }
+    }
+}
+
 struct About: View {
     let words: Words
     @Binding var lang: String
@@ -223,6 +267,7 @@ struct About: View {
                 link("makobouzu (Makoto Amano)", "https://www.mako-bouzu.com")
                 HStack(spacing: 4) { Text("\(words.by):"); link(words.irasutoya, "https://www.irasutoya.com") }
                 Text("\(words.ai): \(words.models)").lineSpacing(4)
+                link(words.contact, "https://illustration-of-whatever.vercel.app/privacy.html#contact-\(lang)")
                 link(words.code, "https://github.com/makobouzu/Illustration-of-Whatever")
             }
             .font(.system(size: 14)).padding(24)

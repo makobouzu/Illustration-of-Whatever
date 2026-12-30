@@ -173,6 +173,13 @@ export class Library {
   // 顔が描かれた素材の印を、題名から分かった人の絵の印に足す
   mark(face) { this.folk = this.folk.map((v, i) => (v || face[i] ? 1 : 0)); }
 
+  // 使わない素材(stop.js)を、形・色・意味のどの選び方でも出てこないようにする
+  ban(list) {
+    this.off = Uint8Array.from(list, (v) => (v ? 1 : 0));
+    this.off.forEach((v, i) => { if (!v) return; this.fill[i] = -1e6; this.flag[i] |= FLAG.plain; this.folk[i] = 0; for (let k = 0; k < 16; k++) this.rough[i * 16 + k] = 255; this.op.fill(0, i * T * T, (i + 1) * T * T); });
+    this.back = this.back.filter((i) => !this.off[i]);
+  }
+
   // 写真の中の人(動物)に札を付ける。組ごとに確率にして返す
   read(e, center, near, wide, animal, cut) {
     const p = new Float32Array(LIST.length);
@@ -1043,7 +1050,7 @@ export class Engine {
     if (known) {
       // 何か分かった物：同じ種類の素材に絞り、その中で様子と形が近いものを選ぶ
       const like = r.cls === undefined ? null : lib.like(r.cls), tone = this.tone(s, r), still = r.cls === undefined ? !ALIVE.test(r.say?.names.join() ?? '') : r.cls > 0 && (r.cls < 14 || r.cls > 23);
-      for (let i = 0; i < n; i++) sem[i] = (like ? like[i] * 1.2 : lib.flag[i] & (FLAG.plain | FLAG.group) ? -1 : 0) + this.sim(q, i) * (r.cls === 0 ? 1.5 : 1.1) + (r.tags ? lib.agree(r.tags, i, r.cls !== 0) * r.sure : 0) - this.shade(tone, i, r) * (only ? 0.014 : 0.006) - (r.cls === 0 && !lib.skin[i] ? 0.6 : 0) - (still && lib.folk[i] ? 1.2 : 0);
+      for (let i = 0; i < n; i++) sem[i] = (like ? like[i] * 1.2 : lib.flag[i] & (FLAG.plain | FLAG.group) ? -1 : 0) + this.sim(q, i) * (r.cls === 0 ? 1.5 : 1.1) + (r.tags ? lib.agree(r.tags, i, r.cls !== 0) * r.sure : 0) - this.shade(tone, i, r) * (only ? 0.014 : 0.006) - (r.cls === 0 && !lib.skin[i] ? 0.6 : 0) - (still && lib.folk[i] ? 1.2 : 0) - (lib.off?.[i] ? 99 : 0);
       // 傘を差す、ラケットを持つなど、一緒に写っている物が描かれた人の絵を選びやすくする
       if (r.near?.size && r.cls === 0) for (let i = 0; i < n; i++) { const w = lib.rec[i * REC + 3], a = (w >>> 8) & 255, b = (w >>> 16) & 255; if (r.near.has(a) || r.near.has(b)) sem[i] += 0.5; }
       // 説明するAIが挙げた題名との近さ(0〜1)
@@ -1056,7 +1063,7 @@ export class Engine {
       // 分からない物：意味と見た目の両方から候補を出す。照明がUFOになるのはここ
       const cs = conceptScores(r.e, lib.conceptEmb, lib.nc, lib.conceptMeanP).map(Math.sqrt), look = this.looks(s, r);
       const sure = Math.max(...cs) ** 2, word = 0.5 + 1.1 * Math.max(0, sure - 0.25);
-      for (let i = 0; i < n; i++) { let c = 0; for (let j = 4; j < 8; j++) { const w = lib.rec[i * REC + j]; c += cs[w & 1023] * ((w >>> 10) & 63) + cs[(w >>> 16) & 1023] * (w >>> 26); } const f = lib.flag[i]; sem[i] = this.sim(q, i) * 1.3 + (word / 63) * c - (f & FLAG.plain ? 1 : 0) - (lib.folk[i] ? 0.5 : 0); look[i] += sem[i] * 0.6; }
+      for (let i = 0; i < n; i++) { let c = 0; for (let j = 4; j < 8; j++) { const w = lib.rec[i * REC + j]; c += cs[w & 1023] * ((w >>> 10) & 63) + cs[(w >>> 16) & 1023] * (w >>> 26); } const f = lib.flag[i]; sem[i] = this.sim(q, i) * 1.3 + (word / 63) * c - (f & FLAG.plain ? 1 : 0) - (lib.folk[i] ? 0.5 : 0) - (lib.off?.[i] ? 999 : 0); look[i] += sem[i] * 0.6; }
       top = [...new Set([...topk(look, 130), ...topk(sem, 60)])];
     }
     if (only) top = only;
@@ -1158,7 +1165,7 @@ export class Engine {
   }
   // 題名が説明と合う素材。よく写る物は、決めておいた素材の中から選ぶ
   named(r) {
-    const lib = this.lib, h = r.hint; if (!h) return r.cls > 0 ? topk(lib.like(r.cls), 60).filter((i) => !lib.folk[i] || (r.cls > 13 && r.cls < 24)) : [];
+    const lib = this.lib, h = r.hint; if (!h) return r.cls > 0 ? topk(lib.like(r.cls), 60).filter((i) => !lib.off?.[i] && (!lib.folk[i] || (r.cls > 13 && r.cls < 24))) : [];
     this.table();
     const live = ALIVE.test(r.say.names[r.say.names.length - 1]), harsh = HARSH.test(r.say.names.join()), v = h.map((x, i) => (lib.flag[i] & (FLAG.plain | FLAG.group | FLAG.back) || (lib.folk[i] && !live) || (x && !harsh && HARSH.test(lib.names.list[i])) ? 0 : x));
     const names = [...r.say.names, r.say.kind].filter(Boolean), kind = KINDS[r.say.kind] ?? names.map((n) => KINDS[n]).find(Boolean);

@@ -3,6 +3,7 @@ import { Engine, Library } from './core.js';
 import { Names, faces } from './names.js';
 import { Eye, seal } from './eye.js';
 import { plain } from './kinds.js';
+import { stopped } from './stop.js';
 
 ort.env.wasm.wasmPaths = '/ort/';
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
@@ -12,7 +13,9 @@ const TOTAL = 93e6, CACHE = 'whatever-models-3';
 let ratio = 1, up = false, got = 0, // up は準備が済んだか。済んだ後にモデルを読み直しても、進み具合は出さない
   lib = null, engine = null, ready = null, titles = null;
 // ふつうは別スレッドで動く。iPhone版では画面のないページの中で動くので、渡し先を engineOut で受け取る
-const post = (m, t) => (self.engineOut ? self.engineOut(m) : self.postMessage(m, t)), send = (m) => post(m);
+// 使わない素材は、どの道から来ても画面に渡さない
+const clean = (m) => (m.type !== 'piece' || !lib?.off ? m : m.piece.group ? { ...m, piece: { ...m.piece, group: m.piece.group.filter((p) => !lib.off[p.i]) } } : lib.off[m.piece.i] ? null : m);
+const post = (m, t) => (self.engineOut ? self.engineOut(m) : self.postMessage(m, t)), send = (m) => { const c = clean(m); if (c) post(c); };
 
 async function get(url) {
   const r = await fetch(url);
@@ -67,7 +70,7 @@ async function open(remote) {
   const R = new Uint32Array(rec);
   lib = new Library({ rec: R, emb: new Int8Array(emb), thumb: new Uint16Array(thumb), proj: new Float32Array(proj), tag: tag && new Uint32Array(tag), note: note && new Int8Array(note), front: f(front), tagEmb: f(tags), conceptEmb: f(con), classEmb: f(cls), photoMean: Float32Array.from(pm) });
   engine = new Engine(run, lib);
-  titles = () => (lib.names ? null : get(`${base}/names.json${q}`).then((r) => r.json()).then(async (l) => { lib.names = new Names(l); lib.mark(faces(l, new Uint32Array(await bin('/engine/faces.bin')))); try { const t = await get('/engine/eye.txt').then((r) => r.text()); if (t.slice(0, t.indexOf('\n')) === `${l.length} ${seal(l)}`) lib.see(new Eye(t)); } catch {} }).catch(() => {}));
+  titles = () => (lib.names ? null : get(`${base}/names.json${q}`).then((r) => r.json()).then(async (l) => { const off = l.map(stopped); lib.mark(faces(l, new Uint32Array(await bin('/engine/faces.bin')))); try { const t = await get('/engine/eye.txt').then((r) => r.text()); if (t.slice(0, t.indexOf('\n')) === `${l.length} ${seal(l)}`) lib.see(new Eye(t.split('\n').map((v, i) => (i && off[i - 1] ? '--0s' : v)).join('\n'))); } catch {} lib.ban(off); lib.names = new Names(l.map((t, i) => (off[i] ? '' : t))); }));
   const where = new Uint32Array(lib.n * 2); for (let i = 0; i < lib.n; i++) { where[i * 2] = R[i * 8 + 1]; where[i * 2 + 1] = R[i * 8 + 2]; }
   post({ type: 'library', base, built: meta.built, where }, [where.buffer]);
 }
@@ -94,22 +97,24 @@ function alike(things, picks) {
   return picks;
 }
 async function tell(jpeg, job, lang, test, remote) {
-  if (!jpeg) return null;
+  if (!jpeg) return halt('fail', job);
   // 素材やモデルの読み込みを待たずに、すぐ写真を送る。名前は届いた分から画面に出す
   const list = load(remote).then(() => titles?.()), seen = [];
   try {
-    const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Lang': lang, ...(test ? { 'X-Test': '1' } : {}) }, body: jpeg, signal: AbortSignal.timeout(36000) }); if (r.status === 429 || r.status === 403) { send({ type: 'busy', job }); await list; return null; } if (!r.ok) { await list; return null; }
+    const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Lang': lang, ...(test ? { 'X-Test': '1' } : {}) }, body: jpeg, signal: AbortSignal.timeout(36000) }); if (r.status === 429 || r.status === 403) return halt('busy', job); if (!r.ok) return halt('fail', job);
     const rd = r.body.getReader(), dec = new TextDecoder(); let rest = '', d = null;
     for (;;) {
       const { done, value } = await rd.read(); rest += done ? '\n' : dec.decode(value, { stream: true }); const lines = rest.split('\n'); rest = lines.pop();
-      for (const l of lines) { if (!l.trim()) continue; const m = JSON.parse(l); if (m.seen) { seen.push({ ja: m.seen, en: m.seen }); send({ type: 'told', job, things: seen.slice() }); } else if (m.done) d = m.done; else if (m.no === 429) send({ type: 'busy', job }); }
+      for (const l of lines) { if (!l.trim()) continue; const m = JSON.parse(l); if (m.seen) { seen.push({ ja: m.seen, en: m.seen }); send({ type: 'told', job, things: seen.slice() }); } else if (m.done) d = m.done; else if (m.no) return halt(m.no === 451 ? 'unfit' : m.no === 429 ? 'busy' : 'fail', job); }
       if (done) break;
     }
-    await list; if (!d) return null;
+    await list; if (!d) return halt('fail', job);
     // 描く作業と並行して、素材選びのAIに候補を見せる
     d.picks = choose(d.things, test).then((p) => alike(d.things, p)); return d;
-  } catch { await list; return null; }
+  } catch { return halt('fail', job); }
 }
+// 写真を確かめられなかったときは、何も描かずに止まる
+const halt = (why, job) => { send({ type: 'halt', why, job }); return new Promise(() => {}); };
 
 self.onmessage = async ({ data: m }) => {
   try {

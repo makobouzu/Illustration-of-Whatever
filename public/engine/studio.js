@@ -87,9 +87,9 @@ export function studio({ canvas: c1, shot: c2, remote = '', test = false, on: te
       else if (m.type === 'progress') tell('step', 0.6 + (m.done / m.total) * 0.4);
       else if (m.type === 'piece') add(m.piece, m.job, m.title, m.titles, m.instead);
       else if (m.type === 'gone') chain.current = chain.current.then(() => { if (m.job === job.current) erase(m.order); }).catch(() => {});
-      else if (m.type === 'done') chain.current = chain.current.then(async () => { if (m.job !== job.current) return; const f = m.notes && (await compare(m.notes, m.job)); if (m.job !== job.current) return; if (f && (f.fix.length || f.add.length)) w.postMessage({ type: 'fix', job: m.job, ...f }); else finish(); }).catch(() => broke());
+      else if (m.type === 'done') chain.current = chain.current.then(async () => { if (m.job !== job.current) return; const f = m.notes && (await compare(m.notes, m.job)); if (m.job !== job.current) return; if (f?.unfit) return broke('unfit'); if (f && (f.fix.length || f.add.length)) w.postMessage({ type: 'fix', job: m.job, ...f }); else finish(); }).catch(() => broke());
       else if (m.type === 'end') chain.current = chain.current.then(() => { if (m.job === job.current) finish(); }).catch(() => broke());
-      else if (m.type === 'busy') broke('busy');
+      else if (m.type === 'halt') broke(m.why);
       else if (m.type === 'error') broke();
     };
     w.onerror = () => broke();
@@ -214,6 +214,8 @@ export function studio({ canvas: c1, shot: c2, remote = '', test = false, on: te
     again: (lang) => { const c = shot.current, o = sheet(c); o.getContext('2d').drawImage(c, 0, 0); return shoot(o, { sw: o.width, sh: o.height, lang }); },
     stop: () => { job.current++; busy.current = false; clearTimeout(alarm.current); worker.current?.terminate(); worker.current = null; },
     // 絵の中の位置(0〜1)にある、いちばん手前の素材
+    // できた絵を報告する。送るのは理由と、使った素材の題名だけ
+    report: async (why) => { try { const r = await fetch('/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ why, used: [...new Set(hits.current.map((h) => h.ja))].slice(0, 80) }), signal: AbortSignal.timeout(15000) }); return r.ok; } catch { return false; } },
     at: (x, y) => hits.current.filter((h) => Math.abs(x - h.x) < h.w / 2 && Math.abs(y - h.y) < h.h / 2).sort((a, b) => b.z - a.z || a.w * a.h - b.w * b.h)[0] ?? null,
   };
 }
