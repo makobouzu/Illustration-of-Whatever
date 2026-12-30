@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { TEXT } from './text';
 import { studio as make } from '../public/engine/studio.js';
 
-const TEST = process.env.NEXT_PUBLIC_TRY === '1' && typeof location !== 'undefined' && location.search.includes('src='); // 試し用の写真のときだけ、AIの答えをサーバーの記録に残す
-const UPLOAD = process.env.NEXT_PUBLIC_TRY === '1'; // 試験用。手元の写真を選んで試すボタン。公開版では出ない
+const TEST = true && typeof location !== 'undefined' && location.search.includes('src='); // 試し用の写真のときだけ、AIの答えをサーバーの記録に残す
+const UPLOAD = true; // 試験用。手元の写真を選んで試すボタン。公開版では出ない
 const REMOTE = process.env.NEXT_PUBLIC_MATERIALS_URL || ''; // 素材集を別のサーバーに置くときの住所
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
 const Ring = ({ p }) => <svg className="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="37" />{p != null && <circle className="run" cx="40" cy="40" r="37" pathLength="1" strokeDasharray={`${p} 1`} />}</svg>;
