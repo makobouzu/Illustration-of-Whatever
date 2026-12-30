@@ -95,7 +95,7 @@ export async function POST(req) {
     })).filter((a) => a.poly.length > 2);
     const stage = STAGES[out.g] ? { name: out.g, line: num(out.h, 1000) || 600 } : null;
     put({ done: { stage, areas, things } });
-  } catch (e) { if (e.message === 'unfit') { strike(id, e.kind ?? 'provider'); put({ no: 451 }); c.close(); return; } console.error('describe', e.name, e.message?.slice(0, 80)); put({ no: /status (402|403|429)/.test(e.message ?? '') ? 429 : 502 }); }
+  } catch (e) { if (e.message === 'unfit') { strike(id, e.kind ?? 'provider'); put({ no: 451, kind: e.kind ?? 'provider' }); c.close(); return; } console.error('describe', e.name, e.message?.slice(0, 80)); put({ no: /status (402|403|429)/.test(e.message ?? '') ? 429 : 502 }); }
   try { c.close(); } catch {}
   } }), { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' } });
 }
