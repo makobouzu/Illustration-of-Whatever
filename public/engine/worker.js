@@ -17,23 +17,31 @@ let ratio = 1, up = false, got = 0, // up は準備が済んだか。済んだ�
 const clean = (m) => (m.type !== 'piece' || !lib?.off ? m : m.piece.group ? { ...m, piece: { ...m.piece, group: m.piece.group.filter((p) => !lib.off[p.i]) } } : lib.off[m.piece.i] ? null : m);
 const post = (m, t) => (self.engineOut ? self.engineOut(m) : self.postMessage(m, t)), send = (m) => { const c = clean(m); if (c) post(c); };
 
-async function get(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url} ${r.status}`);
-  return r;
+// 通信が切れたり、混雑で断られたりしたら、少し待ってやり直す。on には届いた量を知らせる
+const rest = (ms) => new Promise((r) => setTimeout(r, ms)), short = (url) => url.split('?')[0].split('/').pop();
+async function pull(url, on) {
+  for (let t = 0; ; t++) {
+    let n = 0, no = '';
+    const stop = new AbortController(); let alarm = 0;
+    const watch = () => { clearTimeout(alarm); alarm = setTimeout(() => stop.abort(), 20000); }; // 20秒なにも届かなければ、いったん切る
+    try {
+      watch(); const r = await fetch(url, { signal: stop.signal });
+      if (!r.ok) { no = r.status; if (r.status < 500 && r.status !== 408 && r.status !== 429) t = 9; throw new Error(no); }
+      const rd = r.body.getReader(), bits = [];
+      for (;;) { watch(); const { done, value } = await rd.read(); if (done) break; bits.push(value); n += value.length; on?.(value.length); }
+      const buf = new Uint8Array(n); let o = 0; for (const b of bits) { buf.set(b, o); o += b.length; } return buf;
+    } catch (e) { on?.(-n); if (t >= 4) throw new Error(`${short(url)} ${no || 'network'}`); } finally { clearTimeout(alarm); }
+    await rest(700 * 2 ** t);
+  }
 }
-// モデルは一度だけ読み込み、端末のキャッシュに置く
-async function part(name) {
-  const url = `/models/${name}`;
+const words = async (url) => new TextDecoder().decode(await pull(url));
+// 一度読んだ物は、端末のキャッシュに置く。モデルと、版の番号が付いた素材の表が対象
+async function keep(name, url, on) {
   let c = null;
-  try { c = await caches.open(CACHE); const hit = await c.match(url); if (hit) return new Uint8Array(await hit.arrayBuffer()); } catch { c = null; }
-  const r = await get(url), rd = r.body.getReader(), bits = [];
-  let n = 0;
-  for (;;) { const { done, value } = await rd.read(); if (done) break; bits.push(value); n += value.length; got += value.length; if (!up) send({ type: 'load', p: Math.min(0.99, got / TOTAL) }); }
-  const buf = new Uint8Array(n); let o = 0; for (const b of bits) { buf.set(b, o); o += b.length; }
-  try { await c?.put(url, new Response(buf)); } catch {}
-  return buf;
+  try { c = await caches.open(name); const hit = await c.match(url); if (hit) return new Uint8Array(await hit.arrayBuffer()); } catch { c = null; }
+  const buf = await pull(url, on); try { await c?.put(url, new Response(buf)); } catch {} return buf;
 }
+const part = (name) => keep(CACHE, `/models/${name}`, (n) => { got += n; if (!up) send({ type: 'load', p: Math.max(0, Math.min(0.99, got / TOTAL)) }); });
 const mem = {};
 async function bytes(key) {
   const ps = []; for (const f of MODELS[key]) ps.push(await part(f));
@@ -44,7 +52,8 @@ async function bytes(key) {
 async function session(key) {
   const drop = key === 'clip' ? ['det', 'face', 'enc', 'dec'] : ['clip'];
   for (const k of drop) if (mem[k]) { await mem[k].release(); mem[k] = null; }
-  return (mem[key] ??= await ort.InferenceSession.create(await bytes(key), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }));
+  // 端末に置いたモデルが壊れていたら捨てて、次は読み直す
+  try { return (mem[key] ??= await ort.InferenceSession.create(await bytes(key), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })); } catch (e) { await caches.delete(CACHE).catch(() => {}); throw e; }
 }
 const run = {
   face: async (t) => { const r = await (await session('face')).run({ input: new ort.Tensor('float32', t, [1, 3, 640, 640]) }); return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.data])); },
@@ -58,19 +67,20 @@ caches.keys().then((ks) => ks.filter((k) => k.startsWith('whatever-models') && k
 
 // 素材の置き場所。大きな素材集は別のサーバー(R2など)に置き、その住所を渡す
 async function open(remote) {
-  let base = null, meta = null;
+  let base = null, meta = null, bad = 'materials';
   for (const b of [remote, '/irasutoya']) {
     if (!b) continue;
-    try { const r = await fetch(`${b}/meta.json`); const m = r.ok && (await r.json()); if (m?.v === 2) { base = b; meta = m; break; } } catch {}
+    try { const m = JSON.parse(await words(`${b}/meta.json`)); if (m?.v === 2) { base = b; meta = m; break; } } catch (e) { if (b === remote) bad = e.message; }
   }
-  if (!meta) throw new Error('materials');
-  const q = `?${meta.built}`, bin = (u) => get(u).then((r) => r.arrayBuffer());
-  const [rec, emb, thumb, proj, tag, note, front, con, cls, tags, pm] = await Promise.all([bin(`${base}/rec.bin${q}`), bin(`${base}/emb.bin${q}`), bin(`${base}/thumb.bin${q}`), bin(`${base}/proj.bin${q}`), bin(`${base}/tag.bin${q}`).catch(() => null), meta.note ? bin(`${base}/note.bin${q}`) : null, bin('/engine/front.bin'), bin('/engine/concepts.bin'), bin('/engine/classes.bin'), bin('/engine/tags.bin'), get('/engine/photo-mean.json').then((r) => r.json())]);
+  if (!meta) throw new Error(bad);
+  const q = `?${meta.built}`, shelf = `whatever-library-${meta.built}`, bin = async (u) => (await (u.includes('?') ? keep(shelf, u) : pull(u))).buffer;
+  caches.keys().then((ks) => ks.filter((k) => k.startsWith('whatever-library') && k !== shelf).forEach((k) => caches.delete(k))).catch(() => {});
+  const [rec, emb, thumb, proj, tag, note, front, con, cls, tags, pm] = await Promise.all([bin(`${base}/rec.bin${q}`), bin(`${base}/emb.bin${q}`), bin(`${base}/thumb.bin${q}`), bin(`${base}/proj.bin${q}`), bin(`${base}/tag.bin${q}`).catch(() => null), meta.note ? bin(`${base}/note.bin${q}`) : null, bin('/engine/front.bin'), bin('/engine/concepts.bin'), bin('/engine/classes.bin'), bin('/engine/tags.bin'), words('/engine/photo-mean.json').then(JSON.parse)]);
   const f = (b) => Float32Array.from(new Int8Array(b), (v) => v / 400);
   const R = new Uint32Array(rec);
   lib = new Library({ rec: R, emb: new Int8Array(emb), thumb: new Uint16Array(thumb), proj: new Float32Array(proj), tag: tag && new Uint32Array(tag), note: note && new Int8Array(note), front: f(front), tagEmb: f(tags), conceptEmb: f(con), classEmb: f(cls), photoMean: Float32Array.from(pm) });
   engine = new Engine(run, lib);
-  titles = () => (lib.names ? null : get(`${base}/names.json${q}`).then((r) => r.json()).then(async (l) => { const off = l.map(stopped); lib.mark(faces(l, new Uint32Array(await bin('/engine/faces.bin')))); try { const t = await get('/engine/eye.txt').then((r) => r.text()); if (t.slice(0, t.indexOf('\n')) === `${l.length} ${seal(l)}`) lib.see(new Eye(t.split('\n').map((v, i) => (i && off[i - 1] ? '--0s' : v)).join('\n'))); } catch {} lib.ban(off); lib.names = new Names(l.map((t, i) => (off[i] ? '' : t))); }));
+  titles = () => (lib.names ? null : keep(shelf, `${base}/names.json${q}`).then((b) => JSON.parse(new TextDecoder().decode(b))).then(async (l) => { const off = l.map(stopped); lib.mark(faces(l, new Uint32Array(await bin('/engine/faces.bin')))); try { const t = await words('/engine/eye.txt'); if (t.slice(0, t.indexOf('\n')) === `${l.length} ${seal(l)}`) lib.see(new Eye(t.split('\n').map((v, i) => (i && off[i - 1] ? '--0s' : v)).join('\n'))); } catch {} lib.ban(off); lib.names = new Names(l.map((t, i) => (off[i] ? '' : t))); }));
   const where = new Uint32Array(lib.n * 2); for (let i = 0; i < lib.n; i++) { where[i * 2] = R[i * 8 + 1]; where[i * 2 + 1] = R[i * 8 + 2]; }
   post({ type: 'library', base, built: meta.built, where }, [where.buffer]);
 }
@@ -101,20 +111,20 @@ async function tell(jpeg, job, lang, test, remote) {
   // 素材やモデルの読み込みを待たずに、すぐ写真を送る。名前は届いた分から画面に出す
   const list = load(remote).then(() => titles?.()), seen = [];
   try {
-    const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Lang': lang, ...(test ? { 'X-Test': '1' } : {}) }, body: jpeg, signal: AbortSignal.timeout(36000) }); if (r.status === 429 || r.status === 403) return halt('busy', job); if (!r.ok) return halt('fail', job);
+    const r = await fetch('/api/describe', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Lang': lang, ...(test ? { 'X-Test': '1' } : {}) }, body: jpeg, signal: AbortSignal.timeout(36000) }); if (r.status === 429 || r.status === 403) return halt('busy', job); if (!r.ok) return halt('fail', job, `describe ${r.status}`);
     const rd = r.body.getReader(), dec = new TextDecoder(); let rest = '', d = null;
     for (;;) {
       const { done, value } = await rd.read(); rest += done ? '\n' : dec.decode(value, { stream: true }); const lines = rest.split('\n'); rest = lines.pop();
-      for (const l of lines) { if (!l.trim()) continue; const m = JSON.parse(l); if (m.seen) { seen.push({ ja: m.seen, en: m.seen }); send({ type: 'told', job, things: seen.slice() }); } else if (m.done) d = m.done; else if (m.no) return halt(m.no === 451 ? 'unfit' : m.no === 429 ? 'busy' : 'fail', job); }
+      for (const l of lines) { if (!l.trim()) continue; const m = JSON.parse(l); if (m.seen) { seen.push({ ja: m.seen, en: m.seen }); send({ type: 'told', job, things: seen.slice() }); } else if (m.done) d = m.done; else if (m.no) return halt(m.no === 451 ? 'unfit' : m.no === 429 ? 'busy' : 'fail', job, `describe ${m.no}`); }
       if (done) break;
     }
-    await list; if (!d) return halt('fail', job);
+    await list; if (!d) return halt('fail', job, 'describe empty');
     // 描く作業と並行して、素材選びのAIに候補を見せる
     d.picks = choose(d.things, test).then((p) => alike(d.things, p)); return d;
-  } catch { return halt('fail', job); }
+  } catch (e) { return halt('fail', job, String(e?.message ?? e)); }
 }
 // 写真を確かめられなかったときは、何も描かずに止まる
-const halt = (why, job) => { send({ type: 'halt', why, job }); return new Promise(() => {}); };
+const halt = (why, job, message) => { send({ type: 'halt', why, job, message }); return new Promise(() => {}); };
 
 self.onmessage = async ({ data: m }) => {
   try {

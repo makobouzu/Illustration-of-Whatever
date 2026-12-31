@@ -74,3 +74,4 @@ main.whole>canvas{object-fit:contain}
 .report input{width:20px;height:20px;accent-color:var(--ink)}
 .report small{font-size:14px;line-height:24px}
 .report button:disabled{opacity:.3}
+.message small{display:block;margin-top:8px;font-size:12px;line-height:16px;opacity:.6}

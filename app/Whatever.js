@@ -63,6 +63,7 @@ export default function Whatever() {
   const [names, setNames] = useState([]); // 待っている間に見せる、見つけた物の名前
   const [report, setReport] = useState(null); // 報告の窓。null 閉じている / ask / send / sent / unsent
   const [why, setWhy] = useState('');
+  const [cause, setCause] = useState(''); // 止まった理由。問い合わせのときの手がかりにする
   const [tag, setTag] = useState(null); // 絵の上に出す、素材の題名
   const last = useRef(null), touched = useRef(false), ask = useRef(0);
   const t = TEXT[lang];
@@ -73,7 +74,7 @@ export default function Whatever() {
   const studio = useRef(null);
   const draw = () => (studio.current ??= make({ canvas: canvas.current, shot: shot.current, remote: REMOTE, test: TEST, on: (type, v) => {
     if (type === 'start') { setNames([]); setTag(null); setChecking(false); last.current = null; touched.current = false; setThumbs([v, null]); setStep(0); setNow(null); setPhoto(false); setMode('work'); }
-    else if (type === 'load') setLoad(v); else if (type === 'names') setNames(v); else if (type === 'step') setStep(v); else if (type === 'checking') setChecking(v); else if (type === 'now') setNow(v); else if (type === 'error') setError(v);
+    else if (type === 'load') setLoad(v); else if (type === 'names') setNames(v); else if (type === 'step') setStep(v); else if (type === 'checking') setChecking(v); else if (type === 'now') setNow(v); else if (type === 'cause') setCause(v); else if (type === 'error') setError(v);
     else if (type === 'tag') { last.current = v; setTag(v); }
     else if (type === 'done') { setThumbs((t) => [t[0], v]); setPhoto(false); setNow(null); setMode('done'); setTimeout(() => { if (!touched.current) setTag((k) => (k && k === last.current ? null : k)); }, 1500); }
   } }));
@@ -175,7 +176,7 @@ export default function Whatever() {
         {report === 'unsent' && <a href={`/privacy.html#contact-${lang}`} target="_blank" rel="noopener">{t.contact}</a>}
         <button type="button" onClick={() => setReport(null)}>{t.shut}</button>
       </form>}
-      {error && <div className="message" role="alert"><p>{t[error]}</p>{error === 'unfit' ? <button onClick={cancel}>{t.back}</button> : error === 'fail' || error === 'busy' ? <><button onClick={redo}>{t.redo}</button><button onClick={cancel}>{t.back}</button></> : <button onClick={() => openCamera(facing)}>{t.retry}</button>}</div>}
+      {error && <div className="message" role="alert"><p>{t[error]}{error === 'fail' && cause && <small>{cause}</small>}</p>{error === 'unfit' ? <button onClick={cancel}>{t.back}</button> : error === 'fail' || error === 'busy' ? <><button onClick={redo}>{t.redo}</button><button onClick={cancel}>{t.back}</button></> : <button onClick={() => openCamera(facing)}>{t.retry}</button>}</div>}
 
       <nav inert={about}>
         {mode === 'live' ? <>

@@ -89,13 +89,15 @@ export function studio({ canvas: c1, shot: c2, remote = '', test = false, on: te
       else if (m.type === 'gone') chain.current = chain.current.then(() => { if (m.job === job.current) erase(m.order); }).catch(() => {});
       else if (m.type === 'done') chain.current = chain.current.then(async () => { if (m.job !== job.current) return; const f = m.notes && (await compare(m.notes, m.job)); if (m.job !== job.current) return; if (f?.unfit) return broke('unfit'); if (f && (f.fix.length || f.add.length)) w.postMessage({ type: 'fix', job: m.job, ...f }); else finish(); }).catch(() => broke());
       else if (m.type === 'end') chain.current = chain.current.then(() => { if (m.job === job.current) finish(); }).catch(() => broke());
-      else if (m.type === 'halt') broke(m.why);
-      else if (m.type === 'error') broke();
+      else if (m.type === 'halt') broke(m.why, m.message);
+      else if (m.type === 'error') fail(m.message);
     };
-    w.onerror = () => broke();
+    w.onerror = (e) => fail(e.message || 'worker');
     return (worker.current = w);
   };
-  const broke = (why = 'fail') => { job.current++; worker.current?.terminate(); worker.current = null; busy.current = false; tell('load', null); tell('names', []); tell('tag', null); tell('checking', false); clearTimeout(alarm.current); tell('error', why); };
+  // 撮る前の先読みでつまずいても、画面には出さない。撮ったときに、もう一度読む
+  const fail = (message) => { if (busy.current) return broke('fail', message); console.warn('load', message); worker.current?.terminate(); worker.current = null; tell('load', null); };
+  const broke = (why = 'fail', message = '') => { job.current++; worker.current?.terminate(); worker.current = null; busy.current = false; tell('load', null); tell('names', []); tell('tag', null); tell('checking', false); clearTimeout(alarm.current); tell('cause', message); tell('error', why); };
   // 届いた順に1枚ずつ、写真の上へ貼っていく
   const add = (p, id, title, titles, instead) => {
     // 街並みや人混みは、数列ぶんをまとめて1枚として重ねる
