@@ -26,7 +26,7 @@ div.big:active{transform:none}
 .typed>span{background:#fff;padding:4px 12px;border-radius:8px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .typed b{font-weight:inherit}
 .typed i{display:inline-block;width:2px;height:1em;margin:0 2px;vertical-align:-.12em;background:currentColor;animation:blink 1s steps(1) infinite}
-.typed small{display:block;width:max-content;margin:16px auto 0;padding:0 12px;background:#fff;border-radius:8px;font-size:14px;line-height:24px;font-weight:400}
+.typed small{position:absolute;top:calc(100% + 16px);left:50%;transform:translateX(-50%);width:max-content;padding:0 12px;background:#fff;border-radius:8px;font-size:14px;line-height:24px;font-weight:400}
 
 .tag{position:absolute;left:0;top:0;max-width:min(320px,calc(100vw - 16px));padding:4px 12px;border-radius:8px;background:#fff;font-size:15px;line-height:24px;font-weight:700;text-align:center;pointer-events:none}
 @keyframes blink{50%{opacity:0}}
@@ -44,6 +44,8 @@ main.whole>canvas{object-fit:contain}
 .ring{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
 .ring circle{stroke:#e6dfda;stroke-width:4}
 .ring .run{stroke:var(--ink);transition:stroke-dasharray .2s}
+.ring.wait{animation:turn 1.2s linear infinite}
+@keyframes turn{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
 .message{position:absolute;left:24px;right:24px;top:50%;transform:translateY(-50%);max-width:320px;margin:auto;background:#fff;border-radius:16px;padding:24px;text-align:center}
 .message button{display:block;width:100%;margin-top:16px;height:48px;padding:0 24px;border:2px solid var(--ink);border-radius:24px;font-weight:700}
 #about{position:absolute;inset:0;display:grid;align-items:end}
@@ -63,7 +65,7 @@ main.whole>canvas{object-fit:contain}
 #lang button{flex:1;height:48px;border-radius:24px;border:2px solid #e6dfda}
 #lang button[aria-pressed=true]{border-color:var(--ink);font-weight:700}
 @media (min-width:640px){:root{--m:24px}#about{align-items:center}#sheet{border-radius:24px}}
-@media (prefers-reduced-motion:reduce){#sheet{animation:none}.round,#shutter{transition:none}}
+@media (prefers-reduced-motion:reduce){#sheet,.ring.wait{animation:none}.round,#shutter{transition:none}}
 
 .report{z-index:2;width:min(320px,calc(100vw - 32px))}
 .report fieldset{border:0;display:grid;gap:8px;text-align:left}

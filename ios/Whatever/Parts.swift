@@ -58,10 +58,18 @@ struct Press: ButtonStyle {
 
 struct Ring: View {
     let progress: Double?
+    var wait = false
+    @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         ZStack {
             Circle().stroke(Color.line, lineWidth: 4)
-            if let progress { Circle().trim(from: 0, to: min(1, max(0, progress))).stroke(Color.ink, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90)).animation(.linear(duration: 0.2), value: progress) }
+            if wait {
+                // どれだけかかるか分からない間は、短い線を回す
+                TimelineView(.animation(paused: still)) { time in
+                    let turn = still ? 0 : time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
+                    Circle().trim(from: 0, to: 0.25).stroke(Color.ink, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(turn * 360 - 90))
+                }
+            } else if let progress { Circle().trim(from: 0, to: min(1, max(0, progress))).stroke(Color.ink, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90)).animation(.linear(duration: 0.2), value: progress) }
         }
         .padding(2)
         .accessibilityElement().accessibilityValue(Text(progress ?? 0, format: .percent.precision(.fractionLength(0))))

@@ -86,7 +86,7 @@ struct ContentView: View {
                         Shutter(progress: studio.loading, enabled: camera.on && !studio.locked, label: words.shoot) { shoot(size) }
                         Round(icon: .flip, label: words.flip) { Task { await camera.flip() } }.offset(x: 112).disabled(!camera.on)
                     } else if studio.mode == .work {
-                        Ring(progress: studio.loading ?? studio.step).frame(width: 64, height: 64)
+                        Ring(progress: studio.loading ?? studio.step, wait: studio.looking).frame(width: 64, height: 64)
                             .overlay { if let now = studio.now { Image(uiImage: now).resizable().scaledToFit().frame(width: 40, height: 40).accessibilityHidden(true) } }
                             .background(.white, in: Circle())
                     }
@@ -122,9 +122,12 @@ struct ContentView: View {
         } else if studio.checking {
             Plate(text: words.checking)
         } else if studio.mode == .work {
-            VStack(spacing: 16) {
-                Typed(names: studio.names, lang: lang)
-                if let p = studio.loading { Plate(text: "\(words.prepare) \(Int(p * 100))%", small: true) }
+            // 小さい札は重ねて置き、消えたときに大きい文字が動かないようにする
+            Typed(names: studio.names, lang: lang).overlay(alignment: .bottom) {
+                Group {
+                    if let p = studio.loading { Plate(text: "\(words.prepare) \(Int(p * 100))%", small: true) } else if studio.looking { Plate(text: words.looking, small: true) }
+                }
+                .fixedSize().offset(y: 44)
             }
             .padding(.horizontal, 24)
         }

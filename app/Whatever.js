@@ -7,7 +7,7 @@ const TEST = process.env.NEXT_PUBLIC_TRY === '1' && typeof location !== 'undefin
 const UPLOAD = process.env.NEXT_PUBLIC_TRY === '1'; // 試験用。手元の写真を選んで試すボタン。公開版では出ない
 const REMOTE = process.env.NEXT_PUBLIC_MATERIALS_URL || ''; // 素材集を別のサーバーに置くときの住所
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
-const Ring = ({ p }) => <svg className="ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="37" />{p != null && <circle className="run" cx="40" cy="40" r="37" pathLength="1" strokeDasharray={`${p} 1`} />}</svg>;
+const Ring = ({ p, wait }) => <svg className={wait ? 'ring wait' : 'ring'} viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="37" />{p != null && <circle className="run" cx="40" cy="40" r="37" pathLength="1" strokeDasharray={`${wait ? 0.25 : p} 1`} />}</svg>;
 const FLIP = 'M5 10a7.4 7.4 0 0 1 13.4-2M19 14a7.4 7.4 0 0 1-13.4 2M19.2 3.8v4.6h-4.6M4.8 20.2v-4.6h4.6';
 const OPEN = 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.8v.01';
 const FLAG = 'M7 20V4.5M7 5h11l-3 4 3 4H7';
@@ -146,6 +146,7 @@ export default function Whatever() {
   };
 
   const p = load != null ? load : mode === 'work' ? step : null;
+  const looking = mode === 'work' && load == null && !error && !checking && !names.length && !now; // AIの返事を待っている間
 
   return (
     <main aria-label={t.title} className={whole && mode !== 'live' ? 'whole' : ''}>
@@ -181,14 +182,14 @@ export default function Whatever() {
           {UPLOAD && <label className="round pick"><input type="file" accept="image/*" aria-label={t.pick} onChange={upload} /><Icon d={OPEN} /></label>}
           <button id="shutter" aria-label={t.shoot} disabled={!!error || !on} onClick={() => shoot()}><Ring p={p} /><b /></button>
           {many && <button className="round flip" aria-label={t.flip} onClick={() => openCamera(facing === 'user' ? 'environment' : 'user')}><Icon d={FLIP} /></button>}
-        </> : mode === 'work' && <div className="round big"><Ring p={p ?? 0} />{now && <img src={now} alt="" />}</div>}
+        </> : mode === 'work' && <div className="round big"><Ring p={p ?? 0} wait={looking} />{now && <img src={now} alt="" />}</div>}
       </nav>
       {mode === 'work' && checking && !tag && !error && <p className="typed" role="status"><span>{t.checking}</span></p>}
-      {mode === 'work' && !tag && !error && !checking && <Typed key={thumbs?.[0]} names={names} lang={lang} ready={load != null ? `${t.prepare} ${Math.round(load * 100)}%` : ''} />}
+      {mode === 'work' && !tag && !error && !checking && <Typed key={thumbs?.[0]} names={names} lang={lang} ready={load != null ? `${t.prepare} ${Math.round(load * 100)}%` : looking ? t.looking : ''} />}
       {tag && mode !== 'live' && !photo && <Tag tag={tag} frame={frame()} text={lang === 'ja' ? `${tag.ja}のイラスト` : `Illustration of ${tag.en || tag.ja}`} />}
       {mode === 'work' && thumbs && <img className="pip" src={thumbs[0]} alt="" />}
       {mode === 'done' && <button className="pip" inert={about} aria-label={photo ? t.showArt : t.showPhoto} onClick={() => setPhoto(!photo)}><img src={thumbs[photo ? 1 : 0]} alt="" /></button>}
-      <p className="hidden" role="status">{p != null ? `${Math.round(p * 10) * 10}%` : ''}</p>
+      <p className="hidden" role="status">{looking ? t.looking : p != null ? `${Math.round(p * 10) * 10}%` : ''}</p>
 
       {about && <section id="about" role="dialog" aria-modal="true" aria-label={t.title} onKeyDown={(e) => e.key === 'Escape' && closeAbout()}>
         <div id="shade" onClick={closeAbout} />

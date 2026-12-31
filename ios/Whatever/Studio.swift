@@ -128,6 +128,8 @@ final class Studio: NSObject {
         UserDefaults.standard.set(times, forKey: "refused")
         locked = Self.full(times)
     }
+    // AIの返事を待っている間
+    var looking: Bool { mode == .work && loading == nil && trouble == nil && !checking && names.isEmpty && now == nil }
     func unlock() { locked = Self.full(Self.refused) }
 
     func pictures() async -> (art: Data, photo: Data)? {
